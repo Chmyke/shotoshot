@@ -80,6 +80,28 @@ impl Layout {
             save,
         }
     }
+    /// The same window at least `width` wide; the buttons stay on its right edge.
+    pub fn widened(mut self, width: f64) -> Self {
+        let extra = (width - self.size.x).max(0.);
+        self.size.x += extra;
+        self.field.max.x += extra;
+        self.hint.max.x += extra;
+        for button in [&mut self.cancel, &mut self.save] {
+            button.min.x += extra;
+            button.max.x += extra;
+        }
+        self
+    }
+    /// The same window, wider if it must be, whose Save button holds a label `label` wide.
+    /// Cancel keeps its own width beside it.
+    pub fn with_action(self, label: f64) -> Self {
+        let (cancel, action) = (self.cancel.size().x, button_width(label));
+        let mut wide = self.widened(2. * MARGIN + cancel + BUTTON_SPACING + action);
+        wide.save.min.x = wide.save.max.x - action;
+        wide.cancel.max.x = wide.save.min.x - BUTTON_SPACING;
+        wide.cancel.min.x = wide.cancel.max.x - cancel;
+        wide
+    }
     /// The action under a logical point: 0 the shortcut field, 1 Cancel, 2 Save.
     pub fn hit(&self, x: f64, y: f64) -> Option<usize> {
         [self.field, self.cancel, self.save]
@@ -338,6 +360,9 @@ pub struct View<'a> {
     /// 0 the field, 1 Cancel, 2 Save.
     pub focus: usize,
     pub save_enabled: bool,
+    /// `Key::SetupSave`, or what the button does when that is more than saving: the layout must
+    /// then come from `Layout::with_action`.
+    pub save_label: Key,
 }
 
 /// One line of text centred in `r`.
@@ -475,7 +500,7 @@ pub fn paint<C: Canvas>(canvas: &mut C, ui: View, scale: f64) -> Result<(), C::E
         canvas,
         px(zones.save),
         scale,
-        text(Key::SetupSave),
+        text(ui.save_label),
         [
             fill,
             if ui.focus == 2 { TEXT } else { fill },

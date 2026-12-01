@@ -34,6 +34,27 @@ fn started_by_hand() -> bool {
         std::env::args().any(|a| a == READY_ARG)
     }
 }
+/// What a start does with a saved capture key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Startup {
+    Register,
+    /// Opens the consent window.
+    Ask,
+    /// Leaves the key alone, without a word: nobody asked for a window at sign in.
+    Skip,
+}
+fn startup_action(needs_consent: bool, by_hand: bool) -> Startup {
+    match (needs_consent, by_hand) {
+        (false, _) => Startup::Register,
+        (true, true) => Startup::Ask,
+        (true, false) => Startup::Skip,
+    }
+}
+/// Whether the window that proposes the capture key opens. After a Cancel, there is still no
+/// key: a request for consent must not come back at every sign in.
+fn first_window_opens(first_run: bool, needs_consent: bool, by_hand: bool) -> bool {
+    first_run && startup_action(needs_consent, by_hand) != Startup::Skip
+}
 /// The notice of a start by hand: the capture keys and where the menu is.
 pub(super) fn ready_text_in(
     settings: &crate::settings::Settings,
@@ -186,7 +207,7 @@ pub fn run() -> Result<()> {
         // No simulated input, settings writes or changes to another app's hotkeys.
         for (mods, key) in [(0, 19), (6, 19), (0, 65), (0, 96), (0, 27), (3, 65)] {
             let mut hotkey = crate::hotkey::Hotkey::new(HWND::default());
-            hotkey.replace(None, mods, key, || Ok(()))?;
+            hotkey.replace(&crate::print_screen::Gate::off(), mods, key, || Ok(()))?;
         }
         return Ok(());
     }
@@ -316,6 +337,10 @@ pub fn run() -> Result<()> {
             tray: NOTIFYICONDATAW::default(),
             quit_after_capture: editor_process,
             persist_preferences: persists_preferences(std::env::args()),
+            print_screen: crate::print_screen::Gate::windows(
+                persists_preferences(std::env::args()),
+                !editor_process && !diagnostic,
+            )?,
             pending_brush: None,
             worker: None,
             prepared: None,
@@ -360,7 +385,9 @@ pub fn run() -> Result<()> {
         )?;
         let _window = crate::resources::OwnedWindow(hwnd);
         {
-            let mut app = state.borrow_mut();
+            // Reborrowed once, so that separate fields can be borrowed together.
+            let mut guard = state.borrow_mut();
+            let app = &mut *guard;
             app.hotkey = crate::hotkey::Hotkey::new(hwnd);
             app.instant = instant::InstantCapture::new(hwnd);
             app.board_hotkey = crate::hotkey::Hotkey::with_id(hwnd, 5);
@@ -378,11 +405,22 @@ pub fn run() -> Result<()> {
                 return Err(Error::new(E_FAIL, "Cannot create the notification icon"));
             }
             // A saved bare Print Screen that Windows took back (reinstall, Windows Settings)
-            // is taken again here, exactly as when it was saved.
-            let free = crate::print_screen::windows_option(app.persist_preferences);
+            // is taken again here, exactly as when it was saved. The Store package needs the
+            // user's consent first: its settings may come from the website version.
+            app.settle_print_screen();
+            let needed = app.print_screen.needs_consent(0, crate::print_screen::KEY);
+            app.setup = first_window_opens(app.setup, needed, !needed || started_by_hand());
+            let mut ask = None;
             if app.settings.key != 0 && !editor_process {
                 let (mods, key) = (app.settings.modifiers, app.settings.key);
-                if let Err(error) = app.hotkey.replace(free, mods, key, || Ok(())) {
+                let needed = app.print_screen.needs_consent(mods, key);
+                let action = startup_action(needed, needed && started_by_hand());
+                if action == Startup::Ask {
+                    ask = Some((setup::ShortcutTarget::Capture, (mods, key)));
+                }
+                if action == Startup::Register
+                    && let Err(error) = app.hotkey.replace(&app.print_screen, mods, key, || Ok(()))
+                {
                     app.setup = true;
                     let language = shotoshot_text::language();
                     let held = setup::print_screen_error(mods, key, &error, language).is_some();
@@ -406,12 +444,26 @@ pub fn run() -> Result<()> {
                     || (app.settings.modifiers == shortcut.modifiers
                         && app.settings.key == shortcut.key)
                     || (shortcut.modifiers == 3 && shortcut.key == 27);
-                if reserved
-                    || app
-                        .instant
-                        .hotkey
-                        .replace(free, shortcut.modifiers, shortcut.key, || Ok(()))
-                        .is_err()
+                let needed = !reserved
+                    && app
+                        .print_screen
+                        .needs_consent(shortcut.modifiers, shortcut.key);
+                let action = startup_action(needed, needed && started_by_hand());
+                if action == Startup::Ask {
+                    ask = Some((
+                        setup::ShortcutTarget::Instant,
+                        (shortcut.modifiers, shortcut.key),
+                    ));
+                }
+                if action == Startup::Register
+                    && (reserved
+                        || app
+                            .instant
+                            .hotkey
+                            .replace(&app.print_screen, shortcut.modifiers, shortcut.key, || {
+                                Ok(())
+                            })
+                            .is_err())
                 {
                     app.toast =
                         notice::Toast::new(&Text::new(Key::NoticeInstantUnavailable), true).ok();
@@ -429,7 +481,9 @@ pub fn run() -> Result<()> {
                 if reserved
                     || app
                         .board_hotkey
-                        .replace(free, shortcut.modifiers, shortcut.key, || Ok(()))
+                        .replace(&app.print_screen, shortcut.modifiers, shortcut.key, || {
+                            Ok(())
+                        })
                         .is_err()
                 {
                     app.toast =
@@ -457,6 +511,8 @@ pub fn run() -> Result<()> {
             }
             if app.setup {
                 app.show_setup(hwnd)?;
+            } else if let Some((target, pending)) = ask {
+                app.ask_print_screen(hwnd, target, pending)?;
             } else if started_by_hand() && app.toast.is_none() {
                 // Started by hand (the Start menu shortcut passes the flag): say it runs and how
                 // to use it. The start with Windows stays silent (blind test of 2026-11-05).
@@ -550,6 +606,12 @@ pub fn run() -> Result<()> {
         }
         app.presentation = None;
         app.hotkey = crate::hotkey::Hotkey::new(HWND::default());
+        app.instant.hotkey = crate::hotkey::Hotkey::with_id(HWND::default(), 3);
+        // ORDER: once Shotoshot no longer owns the key. Only the resident of the Store package
+        // does anything here (`Gate`).
+        if let Err(error) = app.print_screen.on_quit() {
+            eprintln!("Print Screen could not be given back: {error}");
+        }
     }
     Ok(())
 }
@@ -557,6 +619,21 @@ pub fn run() -> Result<()> {
 #[cfg(test)]
 mod ready_tests {
     use super::*;
+    #[test]
+    fn startup_asks_only_when_opened_by_hand() {
+        assert_eq!(startup_action(false, false), Startup::Register);
+        assert_eq!(startup_action(false, true), Startup::Register);
+        assert_eq!(startup_action(true, true), Startup::Ask);
+        assert_eq!(startup_action(true, false), Startup::Skip);
+    }
+    #[test]
+    fn the_first_window_never_asks_at_sign_in() {
+        assert!(first_window_opens(true, true, true));
+        assert!(!first_window_opens(true, true, false), "after a Cancel");
+        assert!(first_window_opens(true, false, false), "website version");
+        assert!(first_window_opens(true, false, true));
+        assert!(!first_window_opens(false, true, true));
+    }
     #[test]
     fn a_start_by_hand_names_the_capture_keys() {
         let settings = crate::settings::Settings {

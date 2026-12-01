@@ -102,6 +102,8 @@ struct App {
     tray: NOTIFYICONDATAW,
     quit_after_capture: bool,
     persist_preferences: bool,
+    /// The way to the Windows option of the bare Print Screen key.
+    print_screen: crate::print_screen::Gate,
     pending_brush: Option<(shotoshot_core::settings::Brush, std::time::Instant)>,
     worker: Option<editor_process::EditorProcess>,
     prepared: Option<crate::session::Preparation>,
@@ -328,25 +330,51 @@ impl App {
         if self.persist_preferences {
             self.reload_settings()?;
         }
-        unsafe {
-            if let Some(p) = &self.presentation {
-                p.borrow_mut().suspend_shortcuts()?;
+        let first_run = target == setup::ShortcutTarget::Capture && self.settings.key == 0;
+        let proposed = (0, crate::print_screen::KEY);
+        let ui = if first_run && self.print_screen.needs_consent(proposed.0, proposed.1) {
+            // The Store package changes nothing in Windows before the click (2026-11-30).
+            setup::Setup::request(target, proposed)
+        } else if first_run {
+            // Print Screen works as soon as the window shows, not only once Save is pressed
+            // (Mickael, 2026-11-04): the window then only confirms it or changes it.
+            let mut first = setup::Setup::first_run();
+            if let Err(error) = self.take_capture_shortcut(proposed.0, proposed.1) {
+                let language = shotoshot_text::language();
+                first.error = setup::print_screen_error(proposed.0, proposed.1, &error, language)
+                    .unwrap_or_default();
             }
-            self.setup = true;
-            self.setup_ui = if target == setup::ShortcutTarget::Capture && self.settings.key == 0 {
-                // Print Screen works as soon as the window shows, not only once Save is pressed
-                // (Mickael, 2026-11-04): the window then only confirms it or changes it.
-                let mut first = setup::Setup::first_run();
-                if let Err(error) = self.take_capture_shortcut(0, crate::print_screen::KEY) {
-                    let language = shotoshot_text::language();
-                    first.error =
-                        setup::print_screen_error(0, crate::print_screen::KEY, &error, language)
-                            .unwrap_or_default();
-                }
-                first
-            } else {
-                setup::Setup::change(target, self.current_shortcut(target))
-            };
+            first
+        } else {
+            setup::Setup::change(target, self.current_shortcut(target))
+        };
+        self.open_setup(hwnd, ui)
+    }
+    /// Opens the consent window for `pending`, a bare Print Screen; saves and registers nothing.
+    fn ask_print_screen(
+        &mut self,
+        hwnd: HWND,
+        target: setup::ShortcutTarget,
+        pending: (u32, u32),
+    ) -> Result<()> {
+        if self.persist_preferences {
+            self.reload_settings()?;
+        }
+        self.open_setup(hwnd, setup::Setup::request(target, pending))
+    }
+    /// Shows the shortcut window as `ui`.
+    fn open_setup(&mut self, hwnd: HWND, ui: setup::Setup) -> Result<()> {
+        if let Some(p) = &self.presentation {
+            p.borrow_mut().suspend_shortcuts()?;
+        }
+        self.setup = true;
+        self.setup_ui = ui;
+        // Only these two can record a bare Print Screen: the other windows keep their size.
+        self.setup_ui.gated = matches!(
+            self.setup_ui.target,
+            setup::ShortcutTarget::Capture | setup::ShortcutTarget::Instant
+        ) && self.print_screen.asks();
+        unsafe {
             SetWindowLongPtrW(
                 hwnd,
                 GWL_STYLE,

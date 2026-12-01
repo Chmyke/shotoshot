@@ -199,6 +199,10 @@ impl App {
         };
         let before = self.current_shortcut(target(row));
         self.setup_activate(owner, 2)?;
+        if self.setup && !self.setup_ui.inline {
+            // Nothing is saved: the consent window took over.
+            return Ok(());
+        }
         if self.setup {
             // Refused: the row says why and listens for other keys.
             self.setup_ui.recording = true;
@@ -238,6 +242,18 @@ impl App {
         Ok(())
     }
 
+    /// The consent window takes over from the listening row, which keeps its keys. The menu
+    /// closes: it would stay above that window, and closing it later would end the request.
+    pub(super) fn leave_row_edit(&mut self) {
+        for place in [Place::Settings, Place::Menu] {
+            if self.edit_view(place).is_some() {
+                self.set_edit_view(place, None);
+            }
+        }
+        self.settings_ui.before = None;
+        self.set_before_view(None);
+        self.menu = None;
+    }
     /// Leaves the listening row as it was.
     pub(super) fn row_edit_cancel(&mut self, owner: HWND) -> Result<()> {
         for place in [Place::Settings, Place::Menu] {

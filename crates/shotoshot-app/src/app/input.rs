@@ -65,6 +65,9 @@ impl App {
                     self.setup_ui.focus =
                         (self.setup_ui.focus + if modifiers().shift { 2 } else { 1 }) % 3
                 }
+                // The consent window opens on its field: pressed again and again to accept,
+                // Enter would be recorded, then saved as the capture key of all of Windows.
+                13 | 32 if self.setup_ui.asks() && self.setup_ui.focus == 0 => {}
                 13 | 32 => self.setup_activate(hwnd, self.setup_ui.focus)?,
                 27 => self.setup_activate(hwnd, 1)?,
                 // Any other key is the new shortcut: no need to click the field first.

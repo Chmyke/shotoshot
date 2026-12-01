@@ -31,6 +31,7 @@ impl Resident {
                 tray: NOTIFYICONDATAW::default(),
                 quit_after_capture: false,
                 persist_preferences: false,
+                print_screen: crate::print_screen::Gate::off(),
                 pending_brush: None,
                 worker: None,
                 prepared: None,

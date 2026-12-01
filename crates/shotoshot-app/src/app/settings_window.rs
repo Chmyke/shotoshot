@@ -272,7 +272,7 @@ impl App {
         }
     }
     /// Creates the Settings window, placed and running, but not yet shown.
-    fn create_settings_window(&mut self, owner: HWND) -> Result<HWND> {
+    pub(super) fn create_settings_window(&mut self, owner: HWND) -> Result<HWND> {
         if self.persist_preferences {
             self.reload_settings()?;
         }

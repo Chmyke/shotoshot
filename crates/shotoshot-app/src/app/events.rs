@@ -198,7 +198,7 @@ impl App {
                     unsafe {
                         GetClientRect(hwnd, &mut rect)?;
                     }
-                    let zones = self.setup_ui.layout;
+                    let zones = self.setup_ui.zones();
                     if let Some(action) = zones.hit(
                         point.x * zones.size.x / rect.right as f64,
                         point.y * zones.size.y / rect.bottom as f64,
@@ -402,7 +402,10 @@ impl App {
                 // Windows closes Shotoshot to remove or update its Store package, which runs
                 // nothing at uninstall: give back now what the website's uninstaller gives back
                 // (Mickael, 2026-11-21). After an update, the restarted resident takes them again.
-                if let Err(error) = crate::print_screen::restore() {
+                if let Err(error) = self
+                    .print_screen
+                    .give_back(crate::print_screen::GiveBack::Pause)
+                {
                     eprintln!("Print Screen could not be given back: {error}");
                 }
                 // PITFALL: this message is input-synchronous: a COM call to Explorer from this
@@ -429,7 +432,9 @@ impl App {
             WM_CLOSE => {
                 if self.session.is_some() {
                     self.close_session(hwnd);
-                } else if self.setup && self.hotkey.active() {
+                } else if self.setup && (self.hotkey.active() || self.print_screen.is_store()) {
+                    // In the Store package, the capture key may wait for the user's consent
+                    // while the other shortcuts work: `close_setup` quits only without any.
                     self.close_setup(hwnd)?;
                 } else {
                     unsafe {

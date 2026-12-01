@@ -152,7 +152,7 @@ impl Store for Settings {
     }
 }
 /// Write-through replace, so a crash right after saving keeps the new file.
-fn replace(temp: &Path, path: &Path) -> std::result::Result<(), String> {
+pub(crate) fn replace(temp: &Path, path: &Path) -> std::result::Result<(), String> {
     unsafe {
         windows::Win32::Storage::FileSystem::MoveFileExW(
             PCWSTR(crate::wide(temp).as_ptr()),

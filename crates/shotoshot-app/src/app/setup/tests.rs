@@ -460,3 +460,156 @@ fn only_painting_creates_the_painter() {
     assert!(ui.painter.is_some(), "kept between paints of one opening");
     assert!(Setup::first_run().painter.is_none());
 }
+
+const PRINT_SCREEN: (u32, u32) = (0, crate::print_screen::KEY);
+
+#[test]
+fn consent_is_asked_only_for_a_gated_bare_print_screen() {
+    let asks = |target, pending| Setup::request(target, pending).asks();
+    assert!(asks(ShortcutTarget::Capture, PRINT_SCREEN));
+    assert!(asks(ShortcutTarget::Instant, PRINT_SCREEN));
+    assert!(!asks(ShortcutTarget::Capture, (2, PRINT_SCREEN.1)));
+    assert!(!asks(ShortcutTarget::Capture, (0, 19)));
+    assert!(!asks(ShortcutTarget::Board, PRINT_SCREEN));
+    let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
+    ui.recording = true;
+    assert!(!ui.asks(), "another key may be on its way");
+    assert!(!Setup::confirm(PRINT_SCREEN).asks(), "the website version");
+}
+
+#[test]
+fn enter_never_gives_consent_by_reflex() {
+    let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
+    assert_eq!(ui.focus, 0);
+    ui.recording = true;
+    ui.record(0, 19);
+    assert_eq!(ui.focus, 2, "an ordinary key is confirmed as before");
+    ui.recording = true;
+    ui.record(PRINT_SCREEN.0, PRINT_SCREEN.1);
+    assert_eq!(ui.focus, 0);
+}
+
+#[test]
+fn the_consent_window_says_what_changes_and_an_error_still_shows() {
+    let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
+    assert_eq!(
+        ui.hint(),
+        tr_in(Language::En, Key::SetupAllowPrintScreenHint)
+    );
+    assert!(view(&ui).save_label == Key::SetupAllowPrintScreen);
+    ui.error = "refused".into();
+    assert_eq!(ui.hint(), "refused");
+    ui.error.clear();
+    ui.recording = true;
+    ui.record(0, 19);
+    assert!(view(&ui).save_label == Key::SetupSave);
+    assert_eq!(ui.hint(), tr_in(Language::En, Key::SetupChangeHint));
+}
+
+#[test]
+fn the_consent_window_fits_every_language() {
+    let (_com, renderer) = renderer();
+    for language in Language::ALL {
+        let tag = language.tag();
+        let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
+        ui.fit(language);
+        let (plain, zones) = (ui.layout, ui.zones());
+        assert_eq!(plain.size, zones.size, "{tag}: the window never resizes");
+        assert!(
+            zones.size.x <= 640. && zones.size.y <= 400.,
+            "{tag}: {:?} is larger than 640×400, shorten its texts",
+            zones.size
+        );
+        let label = renderer
+            .measure_text_in(
+                tr_in(language, Key::SetupAllowPrintScreen),
+                TEXT_SIZE as f32,
+                language,
+            )
+            .unwrap();
+        assert!(
+            zones.save.size().x >= label.x + 2. * BUTTON_PADDING && zones.save.size().y >= label.y,
+            "{tag}"
+        );
+        assert_eq!(zones.cancel.size(), plain.cancel.size(), "{tag}");
+        assert!(zones.cancel.max.x < zones.save.min.x, "{tag}");
+        for zone in [
+            zones.field,
+            zones.hint,
+            zones.cancel,
+            zones.save,
+            plain.field,
+            plain.hint,
+            plain.cancel,
+            plain.save,
+        ] {
+            assert!(
+                zone.min.x >= MARGIN && zone.max.x <= zones.size.x - MARGIN,
+                "{tag}: {zone:?}"
+            );
+            assert!(zone.max.y <= zones.size.y - MARGIN, "{tag}: {zone:?}");
+        }
+        // The same window shows the refusals as well.
+        let hints =
+            hints_in(language)
+                .into_iter()
+                .chain([tr_in(language, Key::SetupAllowPrintScreenHint).to_string()]);
+        for hint in hints {
+            let wrapped = renderer
+                .measure_wrapped_text_in(
+                    &hint,
+                    HINT_SIZE as f32,
+                    zones.hint.size().x as f32,
+                    language,
+                )
+                .unwrap();
+            assert!(wrapped.y <= zones.hint.size().y, "{tag}: `{hint}`");
+            assert!(wrapped.x <= zones.hint.size().x, "{tag}: `{hint}`");
+        }
+    }
+}
+
+#[test]
+fn clicks_follow_the_consent_layout() {
+    let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
+    ui.fit(Language::En);
+    let zones = ui.zones();
+    assert_ne!(zones, ui.layout);
+    for (zone, action) in [(zones.field, 0), (zones.cancel, 1), (zones.save, 2)] {
+        let center = zone.center();
+        assert_eq!(zones.hit(center.x, center.y), Some(action));
+    }
+    // The button is painted over its whole zone, where a click takes it.
+    let image = render(&mut ui, 1).unwrap();
+    let strip = area(
+        zones.save.min.x + 4.,
+        zones.save.min.y + 2.,
+        zones.save.max.x - 4.,
+        zones.save.min.y + 5.,
+    );
+    assert_eq!(count(&image, strip, 1, |rgb| rgb != ACCENT), 0);
+    ui.recording = true;
+    ui.record(0, 19);
+    assert_eq!(ui.zones(), ui.layout);
+}
+
+#[test]
+fn an_ordinary_window_is_unchanged() {
+    let (_com, renderer) = renderer();
+    for language in Language::ALL {
+        let mut ui = Setup::first_run();
+        ui.fit(language);
+        assert_eq!(ui.layout, layout(&renderer, language).unwrap());
+        assert_eq!(ui.zones(), ui.layout);
+    }
+}
+
+#[test]
+fn a_consent_window_that_cannot_measure_keeps_its_zones_apart() {
+    let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
+    ui.place(Language::De, Err(Error::new(E_FAIL, "no renderer")));
+    let zones = ui.zones();
+    assert_eq!(zones.size, ui.layout.size);
+    assert!(zones.save.size().x > ui.layout.save.size().x);
+    assert!(zones.cancel.min.x >= MARGIN && zones.cancel.max.x < zones.save.min.x);
+}

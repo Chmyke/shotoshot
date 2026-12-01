@@ -152,6 +152,7 @@ fn frame(
         field_framed: state.recording || state.focus == 0,
         focus: state.focus,
         save_enabled: state.pending.is_some() && !state.recording,
+        save_label: Key::SetupSave,
     };
     window::paint(&mut raster.canvas(&mut pixmap), view, scale).map_err(|e| e.0)?;
     Ok(pixmap)

@@ -149,16 +149,29 @@ impl App {
             self.setup_ui.error = self.setup_ui.text(Key::SetupUsedByBoard);
             return Ok(());
         }
-        if !(self.instant.hotkey.active() && self.settings.instant_shortcut == shortcut) {
+        let consent = self.consent(hwnd, mods, key)?;
+        if consent == setup::Consent::Asked {
+            return Ok(());
+        }
+        let active = self.instant.hotkey.active() && self.settings.instant_shortcut == shortcut;
+        // A new consent applies to a key already active too: its option is on again.
+        if !active || consent == setup::Consent::Given {
             let mut next = self.settings.clone();
             next.instant_shortcut = shortcut;
-            let free = crate::print_screen::windows_option(self.persist_preferences);
-            if let Err(error) = self.instant.hotkey.replace(free, mods, key, || {
-                if self.persist_preferences {
-                    next.save().map_err(crate::settings::unsaved)
-                } else {
-                    Ok(())
+            if let Err(error) = self.take_with(consent, |app| {
+                if active {
+                    app.instant.hotkey.release();
                 }
+                let persist = app.persist_preferences;
+                app.instant
+                    .hotkey
+                    .replace(&app.print_screen, mods, key, || {
+                        if persist {
+                            next.save().map_err(crate::settings::unsaved)
+                        } else {
+                            Ok(())
+                        }
+                    })
             }) {
                 let language = self.setup_ui.language;
                 self.setup_ui.error = super::setup::print_screen_error(mods, key, &error, language)
@@ -241,6 +254,7 @@ mod tests {
             tray: NOTIFYICONDATAW::default(),
             quit_after_capture: false,
             persist_preferences: false,
+            print_screen: crate::print_screen::Gate::off(),
             pending_brush: None,
             worker: None,
             prepared: None,

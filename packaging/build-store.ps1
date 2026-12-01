@@ -75,6 +75,13 @@ Move-Item -LiteralPath (Join-Path $assets 'shotoshot-300.png') -Destination $ico
 
 $manifest = (Read-Utf8 $template).Replace('@NAME@', $identity.name).Replace('@PUBLISHER@', $identity.publisher).Replace('@PUBLISHER_NAME@', $identity.publisherDisplayName).Replace('@VERSION@', $packageVersion)
 if ($manifest -match '@[A-Z_]+@') { throw "Unfilled placeholder in the manifest: $($Matches[0])." }
+# The registry keys kept real are part of what Microsoft reviews (unvirtualizedResources): these
+# two and nothing else. Reasons: docs/contexte/microsoft-store.md.
+$expectedKeys = @('HKEY_CURRENT_USER\Control Panel\Desktop', 'HKEY_CURRENT_USER\Control Panel\Keyboard')
+$declaredKeys = @(([xml]$manifest).GetElementsByTagName('virtualization:ExcludedKey') | ForEach-Object { $_.InnerText } | Sort-Object)
+if (($declaredKeys -join '|') -cne ($expectedKeys -join '|')) {
+    throw "The manifest keeps these registry keys real: $($declaredKeys -join ', '). Expected: $($expectedKeys -join ', ')."
+}
 # Every file the manifest names must be in the package (makeappx checks the logos too).
 foreach ($file in [regex]::Matches($manifest, '(?:Executable="|Logo="|<Logo>|<uap:Logo>)([^"<]+)')) {
     $path = Join-Path $stage $file.Groups[1].Value

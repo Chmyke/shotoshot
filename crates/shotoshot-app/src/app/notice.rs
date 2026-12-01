@@ -729,6 +729,7 @@ mod tests {
                 tray: NOTIFYICONDATAW::default(),
                 quit_after_capture: true,
                 persist_preferences: false,
+                print_screen: crate::print_screen::Gate::off(),
                 pending_brush: None,
                 worker: None,
                 prepared: None,

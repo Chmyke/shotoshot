@@ -2,6 +2,10 @@
 
 What changed in each version of Shotoshot, newest first.
 
+## 0.3.52 · 2026-12-01
+
+Nothing you would notice in this version: the work is under the hood.
+
 ## 0.3.51 · 2026-11-24
 
 Nothing you would notice in this version: the work is under the hood.

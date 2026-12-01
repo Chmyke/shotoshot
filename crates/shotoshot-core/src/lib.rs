@@ -14,6 +14,7 @@ pub mod loupe;
 mod paint;
 mod paths;
 pub mod pointer;
+pub mod print_screen;
 pub mod rename_migration;
 pub mod settings;
 pub mod shoto;
