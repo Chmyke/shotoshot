@@ -105,8 +105,10 @@ impl Capture {
             };
         }
         if let Some(a) = crate::toolbar::shortcut_action(key, false, m.shift, m.alt) {
-            // A reopened file has no live desktop, a board no capture to blur.
-            if (a == Action::Live && self.reopened) || (a == Action::Tool(Tool::Blur) && self.board)
+            // A reopened file has no live desktop, nor a platform without live capture; a board
+            // has no capture to blur.
+            if (a == Action::Live && (self.reopened || !self.live_available))
+                || (a == Action::Tool(Tool::Blur) && self.board)
             {
                 return KeyOutcome::Handled;
             }

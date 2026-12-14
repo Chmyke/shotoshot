@@ -5,6 +5,7 @@
 //! INVARIANTS: Pixmaps are premultiplied RGBA; `Image` stays top-down BGRA at the edges.
 //! Glyphs are composed straight into the pixels when text is not rotated.
 pub mod present;
+pub mod shade;
 use cosmic_text::{
     Attrs, Buffer, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache, Weight, fontdb,
 };
@@ -80,6 +81,77 @@ impl Loading {
     }
 }
 
+/// The desktop's sans-serif family on Linux: fontconfig's answer for `sans-serif`, asked in
+/// its own process while the fonts load, so that GNOME, KDE and the others get their usual
+/// interface font; a known family when fontconfig cannot say.
+#[cfg(target_os = "linux")]
+mod sans {
+    use cosmic_text::fontdb::Database;
+    use std::process::{Child, Command, Stdio};
+
+    /// Families found on most desktops, in the order of preference without fontconfig.
+    const KNOWN: [&str; 4] = ["DejaVu Sans", "Noto Sans", "Cantarell", "Liberation Sans"];
+
+    /// Starts `fc-match`; None where fontconfig's tools are missing.
+    pub fn ask() -> Option<Child> {
+        Command::new("fc-match")
+            .args(["-f", "%{family}", "sans-serif"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()
+    }
+
+    /// The family to draw the interface with, among those `db` holds.
+    pub fn answer(asked: Option<Child>, db: &Database) -> Option<String> {
+        let printed = asked
+            .and_then(|child| child.wait_with_output().ok())
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+        let holds = |family: &str| {
+            db.faces()
+                .any(|face| face.families.iter().any(|(name, _)| name == family))
+        };
+        choose(printed.as_deref(), holds)
+    }
+
+    /// fontconfig's first family (it may list several, comma-separated) when the fonts hold
+    /// it, else the first known family they hold.
+    pub fn choose(printed: Option<&str>, holds: impl Fn(&str) -> bool) -> Option<String> {
+        let asked = printed
+            .and_then(|p| p.split(',').next())
+            .map(str::trim)
+            .filter(|f| !f.is_empty());
+        asked
+            .into_iter()
+            .chain(KNOWN)
+            .find(|family| holds(family))
+            .map(str::to_owned)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::choose;
+
+        #[test]
+        fn fontconfig_names_the_family_when_the_fonts_hold_it() {
+            let holds = |f: &str| ["Cantarell", "DejaVu Sans", "Noto Sans"].contains(&f);
+            assert_eq!(
+                choose(Some("Cantarell,Cantarell Regular"), holds).as_deref(),
+                Some("Cantarell")
+            );
+            // A family fontdb did not load, or no fontconfig: the first known one.
+            assert_eq!(
+                choose(Some("Adwaita Sans"), holds).as_deref(),
+                Some("DejaVu Sans")
+            );
+            assert_eq!(choose(None, holds).as_deref(), Some("DejaVu Sans"));
+            assert_eq!(choose(Some(""), |_| false), None);
+        }
+    }
+}
+
 /// Session-lifetime rendering resources.
 pub struct Raster {
     fonts: FontSystem,
@@ -102,11 +174,18 @@ impl Raster {
     pub fn new() -> Self {
         Self::with_fonts(Self::fonts())
     }
-    /// The system fonts and the embedded annotation font.
+    /// The system fonts and the embedded annotation font; the interface's sans-serif is the
+    /// desktop's own where it can be learnt (cosmic-text would otherwise ask for Open Sans).
     fn fonts() -> FontSystem {
+        #[cfg(target_os = "linux")]
+        let asked = sans::ask();
         let mut fonts = FontSystem::new();
         let annotation = fontdb::Source::Binary(Arc::new(annotation_font::DATA));
         fonts.db_mut().load_font_source(annotation);
+        #[cfg(target_os = "linux")]
+        if let Some(family) = sans::answer(asked, fonts.db()) {
+            fonts.db_mut().set_sans_serif_family(family);
+        }
         fonts
     }
     fn with_fonts(fonts: FontSystem) -> Self {
@@ -221,7 +300,8 @@ impl Raster {
         }
     }
     /// The capture flattened with its annotations, cropped to `crop`, the `background`'s
-    /// coats laid over the captured pixels, the blurred zones blurred.
+    /// coats laid over the captured pixels, the blurred zones blurred. Only the crop is
+    /// converted and drawn, shifted to its corner, and only the blurs that reach it flattened.
     pub fn export(
         &mut self,
         image: &Image,
@@ -230,16 +310,40 @@ impl Raster {
         crop: Rect,
     ) -> Result<Image, RasterError> {
         image.check().map_err(RasterError)?;
-        let blurred = image.blurred(objects);
-        let image = &*blurred;
-        let left = crop.min.x.floor().clamp(0., image.width as f64) as u32;
-        let top = crop.min.y.floor().clamp(0., image.height as f64) as u32;
-        let right = crop.max.x.ceil().clamp(0., image.width as f64) as u32;
-        let bottom = crop.max.y.ceil().clamp(0., image.height as f64) as u32;
-        if right <= left || bottom <= top {
-            return Err(RasterError("Empty capture region"));
+        let [left, top, right, bottom] = crop_pixels(image, crop)?;
+        let (width, height) = (right - left, bottom - top);
+        let mut target = Pixmap::new(width, height).ok_or(RasterError("Pixmap too large"))?;
+        let source = image.width as usize * 4;
+        for (row, to) in target
+            .data_mut()
+            .chunks_exact_mut(width as usize * 4)
+            .enumerate()
+        {
+            let at = (top as usize + row) * source + left as usize * 4;
+            bgra_to_rgba(&image.pixels[at..at + width as usize * 4], to);
         }
-        let mut target = pixmap_from_bgra(image)?;
+        // Each blur shows what it hid of the capture as captured, whatever lies over it.
+        for patch in BlurPatch::all(objects, image.width, image.height) {
+            let zone = patch.zone;
+            let (x0, y0) = (zone.x.max(left), zone.y.max(top));
+            let (x1, y1) = (
+                (zone.x + zone.width).min(right),
+                (zone.y + zone.height).min(bottom),
+            );
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            let pixels = patch.pixels(&image.pixels, image.width);
+            let span = (x1 - x0) as usize * 4;
+            for y in y0..y1 {
+                let from = ((y - zone.y) * zone.width + (x0 - zone.x)) as usize * 4;
+                let to = ((y - top) * width + (x0 - left)) as usize * 4;
+                bgra_to_rgba(
+                    &pixels[from..from + span],
+                    &mut target.data_mut()[to..to + span],
+                );
+            }
+        }
         let whole = Rect {
             min: Point::default(),
             max: Point {
@@ -248,21 +352,38 @@ impl Raster {
             },
         };
         let mut canvas = self.canvas(&mut target);
+        let shift = Transform::from_translate(-(left as f32), -(top as f32));
+        (canvas.base, canvas.transform) = (shift, shift);
         for coat in background {
             let ink = Ink::solid(coat.color);
             canvas.fill_rect_except(whole, &coat.hole_paths(objects, 0), ink)?;
         }
         canvas.annotations(objects, None)?;
-        let full = image_from_pixmap(&target, image.left, image.top);
-        let (width, height) = (right - left, bottom - top);
-        let mut output = Image::solid(width, height, [0, 0, 0, 255]);
-        for row in 0..height {
-            let from = (((top + row) * image.width + left) * 4) as usize;
-            let to = (row * width * 4) as usize;
-            output.pixels[to..to + (width * 4) as usize]
-                .copy_from_slice(&full.pixels[from..from + (width * 4) as usize]);
-        }
-        Ok(output)
+        Ok(image_from_pixmap(&target, 0, 0))
+    }
+}
+
+/// The whole pixels `[left, top, right, bottom)` of `image` that `crop` touches.
+fn crop_pixels(image: &Image, crop: Rect) -> Result<[u32; 4], RasterError> {
+    let left = crop.min.x.floor().clamp(0., image.width as f64) as u32;
+    let top = crop.min.y.floor().clamp(0., image.height as f64) as u32;
+    let right = crop.max.x.ceil().clamp(0., image.width as f64) as u32;
+    let bottom = crop.max.y.ceil().clamp(0., image.height as f64) as u32;
+    if right <= left || bottom <= top {
+        return Err(RasterError("Empty capture region"));
+    }
+    Ok([left, top, right, bottom])
+}
+
+/// Opaque BGRA pixels to premultiplied RGBA.
+fn bgra_to_rgba(from: &[u8], to: &mut [u8]) {
+    for (to, from) in to
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(from.as_chunks::<4>().0)
+    {
+        *to = [from[2], from[1], from[0], 255];
     }
 }
 
@@ -271,15 +392,7 @@ pub fn pixmap_from_bgra(image: &Image) -> Result<Pixmap, RasterError> {
     image.check().map_err(RasterError)?;
     let mut pixmap =
         Pixmap::new(image.width, image.height).ok_or(RasterError("Pixmap too large"))?;
-    for (to, from) in pixmap
-        .data_mut()
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(image.pixels.as_chunks::<4>().0)
-    {
-        *to = [from[2], from[1], from[0], 255];
-    }
+    bgra_to_rgba(&image.pixels, pixmap.data_mut());
     Ok(pixmap)
 }
 /// Pixmap back to an opaque BGRA frame (alpha forced to 255, as exports are opaque).

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 pub(crate) fn folder() -> PathBuf {
     config_home().join("shotoshot")
 }
-fn config_home() -> PathBuf {
+pub(crate) fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
@@ -32,7 +32,7 @@ pub fn migrate_former_name() {
 pub fn load() -> Result<Settings, String> {
     load_in(&folder())
 }
-fn load_in(folder: &Path) -> Result<Settings, String> {
+pub(crate) fn load_in(folder: &Path) -> Result<Settings, String> {
     Settings::load_from(&folder.join("settings.txt"))
 }
 
@@ -61,6 +61,26 @@ fn save_editor_in(
     Settings::save_editor_to(&path, color, width, eraser, None, rename)
 }
 
+/// Remembers the folder of the last save, as Windows does, keeping every other preference.
+/// Linux writes only PNG images: the image format stored is PNG.
+pub fn save_destination(saved_in: &Path) -> Result<(), String> {
+    save_destination_in(&folder(), saved_in)
+}
+fn save_destination_in(folder: &Path, saved_in: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let lock = std::fs::File::create(folder.join("settings.lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    let destination = (saved_in, shotoshot_core::settings::SaveFormat::Png);
+    Settings::save_editor_to(
+        &folder.join("settings.txt"),
+        None,
+        None,
+        None,
+        Some(destination),
+        rename,
+    )
+}
+
 /// Records that the user has resized with the wheel, keeping every other preference.
 pub fn save_wheel_learned() -> Result<(), String> {
     save_wheel_learned_in(&folder())
@@ -79,6 +99,18 @@ pub fn save_toolbar_unfolded(unfolded: bool) -> Result<(), String> {
     let lock = std::fs::File::create(folder.join("settings.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     Settings::save_toolbar_unfolded_to(&folder.join("settings.txt"), unfolded, rename)
+}
+
+/// Changes the stored preferences with `change` under the lock, keeping every other one as
+/// stored: what the Settings window does.
+pub(crate) fn update_in(folder: &Path, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let lock = std::fs::File::create(folder.join("settings.lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    let path = folder.join("settings.txt");
+    let mut settings = Settings::load_from(&path)?;
+    change(&mut settings);
+    settings.save_to(&path, None, None, rename)
 }
 
 /// Stores the interface language chosen in the menu, keeping every other preference as stored.
@@ -142,6 +174,19 @@ mod tests {
         std::fs::write(&path, "damaged settings").unwrap();
         assert!(save_language_in(&folder, LanguageChoice::Fixed(Language::De)).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "damaged settings");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_last_save_folder_persists_with_the_other_preferences() {
+        let folder =
+            std::env::temp_dir().join(format!("shotoshot-destination-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        save_editor_in(&folder, Some(7), None, None).unwrap();
+        save_destination_in(&folder, Path::new("/home/ana/Shots")).unwrap();
+        let stored = load_in(&folder).unwrap();
+        assert_eq!(stored.folder, PathBuf::from("/home/ana/Shots"));
+        assert_eq!(stored.capture_stroke_width, 7);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

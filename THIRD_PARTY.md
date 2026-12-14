@@ -22,6 +22,7 @@ drawing library on Windows, which uses Direct2D.
 | winit | Linux | capture window | Apache-2.0 |
 | softbuffer | Linux | presents the frame without a GPU stack | MIT OR Apache-2.0 |
 | arboard | Linux | clipboard | MIT OR Apache-2.0 |
+| wl-clipboard-rs | Linux | copied image served as its own PNG under Wayland (data-control) | MIT OR Apache-2.0 |
 | ksni | Linux | notification-area icon | Unlicense |
 | x11rb | Linux | direct screenshots on X11 | MIT OR Apache-2.0 |
 

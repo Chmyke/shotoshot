@@ -86,6 +86,30 @@ pub fn save_numbered(bytes: &[u8], folder: &Path, document: bool) -> io::Result<
     }
 }
 
+/// Writes `bytes` at `path`, a name the user chose. A numbered name ("Shot 007.png") never
+/// replaces another file, even one saved after the name was proposed: it takes the next number
+/// of its folder, keeping its extension. Any other name replaces the file there. Returns where
+/// the file went.
+pub fn save_at(bytes: &[u8], path: &Path, numbered: bool) -> io::Result<PathBuf> {
+    if !numbered {
+        return replace(bytes, path).map(|()| path.to_path_buf());
+    }
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let mut destination = path.to_path_buf();
+    for _ in 0..8 {
+        match create(bytes, &destination) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                destination = capture_name::next_path(folder, SaveFormat::Png)?;
+                if let Some(extension) = path.extension() {
+                    destination.set_extension(extension);
+                }
+            }
+            created => return created.map(|()| destination),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +198,21 @@ mod tests {
         assert_eq!(fs::read(&document).unwrap(), b"shoto");
         assert_eq!(names(&folder).len(), 3);
         fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn a_chosen_numbered_name_takes_the_next_number_and_any_other_replaces() {
+        let folder = folder("chosen");
+        let taken = folder.join("004.shoto");
+        fs::write(&taken, b"kept").unwrap();
+        let went = save_at(b"new", &taken, true).unwrap();
+        assert_eq!(went, folder.join("005.shoto"));
+        assert_eq!(fs::read(&taken).unwrap(), b"kept");
+        let free = folder.join("009.png");
+        assert_eq!(save_at(b"png", &free, true).unwrap(), free);
+        let named = folder.join("Invoice.png");
+        fs::write(&named, b"old").unwrap();
+        assert_eq!(save_at(b"replaced", &named, false).unwrap(), named);
+        assert_eq!(fs::read(&named).unwrap(), b"replaced");
+        fs::remove_dir_all(folder).unwrap();
     }
 }

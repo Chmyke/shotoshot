@@ -4,7 +4,8 @@
 //! INVARIANTS: Budgets are milliseconds on the Raspberry Pi 5 at 1080p, two to four times
 //! what the lot D of 2026-11-07 measured there, with room for the other programs it keeps
 //! running (`docs/contexte/audit-performance-2026-11-07.md`, « Mise en œuvre du lot D ») ;
-//! a stage without a budget is only informative.
+//! frame, export and still move were tightened after the editor's lot B of 2026-12-14
+//! (`docs/contexte/audit-linux-2026-12-14.md`). A stage without a budget is only informative.
 use std::time::Duration;
 
 /// Loading the system fonts and the embedded annotation font, on their own thread.
@@ -13,6 +14,8 @@ pub const FONTS: Budget = Budget::new("fonts", Some(100.));
 pub const FONTS_WAIT: Budget = Budget::new("fonts wait", Some(50.));
 /// The portal's round trip: the compositor's time, not ours.
 pub const CAPTURE: Budget = Budget::new("capture", None);
+/// The compositor copying its outputs into shared memory (wlroots screencopy), read back.
+pub const CAPTURE_DIRECT: Budget = Budget::new("capture direct", Some(80.));
 /// Decoding the PNG of a full-screen capture.
 pub const DECODE: Budget = Budget::new("decode", Some(60.));
 /// Encoding a full-screen capture as a PNG file.
@@ -21,11 +24,17 @@ pub const ENCODE: Budget = Budget::new("encode", Some(120.));
 pub const FIRST_FRAME: Budget = Budget::new("first frame", Some(120.));
 /// One frame of the loaded editor (selection, shapes, text being typed, toolbar), painted
 /// and presented, median of the measured frames.
-pub const FRAME: Budget = Budget::new("frame", Some(30.));
+pub const FRAME: Budget = Budget::new("frame", Some(15.));
 /// Presenting a painted frame to the window, median of the measured frames.
 pub const PRESENT: Budget = Budget::new("present", Some(6.));
+/// A pointer move that changes nothing on screen, from the event to the decision not to
+/// repaint (the frame's fingerprint), median of the measured moves.
+pub const STILL_MOVE: Budget = Budget::new("still move", Some(1.));
+/// Copying the exported region: from the editor's request until another program can read the
+/// image (helper started, PNG encoded, clipboard owned and offered).
+pub const COPY: Budget = Budget::new("copy readable", Some(50.));
 /// Flattening the annotated capture for its export.
-pub const EXPORT: Budget = Budget::new("export", Some(30.));
+pub const EXPORT: Budget = Budget::new("export", Some(6.));
 
 /// A named stage and the most it may take, in milliseconds; `None` is only reported.
 #[derive(Clone, Copy, Debug)]

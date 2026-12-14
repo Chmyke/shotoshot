@@ -2,6 +2,16 @@
 
 What changed in each version of Shotoshot, newest first.
 
+## 0.3.54 · 2026-12-14
+
+- A Linux update, for the many of you on Linux: captures open faster (much faster on Raspberry Pi and other wlroots desktops), and the editor stops repainting the whole screen every time the mouse twitches.
+- Linux gets its own Settings window, from the tray menu or the launcher: start at login, mini toolbar, language, capture key and updates.
+- Saving on Linux now works like on Windows: Shotoshot asks where, remembers the folder, and tells you where the file landed. Copy and the instant screenshot say so too.
+- The Google Lens button finally does something on Linux.
+- Shortcuts work with Russian, Ukrainian, Greek and other non-Latin keyboards, and Japanese, Chinese and Korean input methods can type in text boxes.
+- Updating no longer makes the tray icon vanish on the next click, and without a tray the launcher offers instant screenshot, capture key, Settings and Quit.
+- Linux Mint and older GNOME versions get the capture key set up for them, and several screens with fractional scaling no longer get squeezed into one.
+
 ## 0.3.53 · 2026-12-14
 
 - On GNOME without the AppIndicator extension, Shotoshot no longer quits at start: it keeps running without its icon, the capture key still works, and the icon turns up as soon as the extension does.

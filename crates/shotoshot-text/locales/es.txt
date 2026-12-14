@@ -165,6 +165,7 @@ notice.preferences = Configuración guardada.
 notice.saved_editable = Imagen editable guardada, con la pantalla incluida.
 notice.color_copied = Código de color copiado.
 notice.instant_saved = Captura guardada en el Escritorio: {name}
+notice.saved_in = Imagen guardada en {folder}: {name}
 notice.ready = Shotoshot está en marcha: {shortcut} hace una captura. Su menú está junto al reloj.
 notice.shape_armed = Dibújala con el ratón. Esc para cancelar.
 notice.instant_unavailable = Atajo de captura instantánea no disponible. Cámbialo en la configuración de Shotoshot.
@@ -183,6 +184,8 @@ error.stopped = Error interno inesperado. Shotoshot se ha detenido.
 error.already_running = Shotoshot ya se está ejecutando. Usa su icono del área de notificación.
 error.editor_start = No se pudo iniciar el editor. Prueba con otra captura.
 error.screenshot_refused = El escritorio rechazó la captura.
+error.screenshot_no_answer = El escritorio no respondió a la solicitud de captura.
+error.screenshot_not_taken = El escritorio no pudo hacer la captura.
 error.capture_shortcut_in_use = El atajo de captura ya está en uso. Elige otra combinación.
 error.shortcut_in_use = El atajo {shortcut} ya está en uso. No se activó ninguna función más.
 error.presentation_busy = Termina la captura actual antes de cambiar los ajustes de presentación.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Idioma de Shotoshot
 installer.language.description = Puedes cambiarlo más tarde en la configuración de Shotoshot.
 installer.shoto_file = Imagen editable de Shotoshot
+linux.entry_comment = Captura, anota y comparte un área de la pantalla
+linux.open_comment = Editar una imagen editable de Shotoshot
 
 # Pointer effects
 pointer.section_halo == Halo
@@ -301,6 +306,7 @@ settings.edit_press = Pulsa el nuevo atajo
 settings.edit_more = Añade una letra o una tecla
 settings.edit_saved = Guardado, antes: {keys}
 settings.start_with_windows_note = Listo para capturar en cuanto inicias sesión.
+settings.start_at_login = Iniciar al iniciar sesión
 settings.live_capture_note = La captura se actualiza hasta que la copias o la guardas.
 settings.mini_toolbar = Minibarra de herramientas
 settings.mini_toolbar_note = Las capturas solo muestran el lápiz, copiar y guardar. ⋯ muestra el resto.

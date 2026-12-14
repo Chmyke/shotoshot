@@ -806,3 +806,144 @@ fn shortcut_groups_list_every_shortcut_once_under_a_menu_section_title() {
         [Key::MenuCapture, Key::MenuBoard, Key::MenuPresentation]
     );
 }
+
+fn linux_panel(language: Language, magnifier: bool) -> Panel {
+    let mut panel = Panel::new(
+        PointerSettings::default(),
+        [255, 211, 64],
+        false,
+        values(),
+        language,
+    );
+    panel.platform = Platform::Linux { magnifier };
+    panel.loupe_on = true;
+    panel.open = Some(Card::Loupe);
+    panel.fit(measure).unwrap();
+    panel
+}
+/// The items the current page lays out.
+fn items(panel: &Panel) -> Vec<Item> {
+    panel.layout.zones.iter().map(|zone| zone.item).collect()
+}
+
+/// Linux shows only what it honours: no board, presentation, live capture, OBS mirror, nor
+/// any shortcut but the capture key; the magnifier's page only where labwc gives one.
+#[test]
+fn linux_shows_only_the_rows_it_honours() {
+    let mut panel = linux_panel(Language::En, false);
+    assert_eq!(panel.platform.pages(), [Page::General, Page::Shortcuts]);
+    assert_eq!(panel.layout.nav.len(), 2);
+    assert_eq!(
+        items(&panel),
+        [
+            Item::Startup,
+            Item::MiniToolbar,
+            Item::Language,
+            Item::Updates
+        ]
+    );
+    assert_eq!(panel.label(Item::Startup), "Start at login");
+    on(&mut panel, Page::Shortcuts);
+    assert_eq!(items(&panel), [Item::Shortcut(ShortcutRow::Capture)]);
+    assert_eq!(panel.layout.groups.len(), 1);
+
+    let mut panel = linux_panel(Language::En, true);
+    assert_eq!(
+        panel.platform.pages(),
+        [Page::General, Page::Shortcuts, Page::Pointer]
+    );
+    on(&mut panel, Page::Pointer);
+    assert_eq!(panel.label(Item::Nav(Page::Pointer)), "Magnifier");
+    assert_eq!(
+        items(&panel),
+        [
+            Item::Card(Card::Loupe),
+            Item::Field(Field::LoupeZoom),
+            Item::Field(Field::LoupeSize),
+            Item::Reset
+        ]
+    );
+    // No live preview and no switch: the menu switches the magnifier.
+    assert_eq!(panel.layout.preview, Rect::default());
+    assert!(!panel.tick(16));
+    let header = zone(&panel, Item::Card(Card::Loupe));
+    let at = Point {
+        x: header.control.max.x - 2.,
+        y: header.control.center().y,
+    };
+    assert_eq!(panel.press(at), Action::Repaint);
+    assert!(panel.loupe_on);
+    assert_eq!(panel.step(Item::Card(Card::Loupe), -1), Action::None);
+    assert!(
+        !panel
+            .summary(Card::Loupe)
+            .contains(panel.text(Key::PointerOff))
+    );
+    // Windows keeps every page and every row.
+    for item in [Item::Live, Item::ObsMirror, Item::Shown(Shown::Board)] {
+        assert!(Platform::Windows.shows(item));
+        assert!(!panel.platform.shows(item));
+    }
+    assert_eq!(Platform::Windows.pages(), PAGES);
+}
+
+/// What a Linux row does is a command or a pointer change the host saves, as on Windows.
+#[test]
+fn linux_rows_ask_the_platform_and_the_magnifier_saves() {
+    let mut panel = linux_panel(Language::En, true);
+    let press = |panel: &mut Panel, item: Item| {
+        let r = zone(panel, item).control;
+        panel.press(r.center())
+    };
+    assert_eq!(
+        press(&mut panel, Item::Startup),
+        Action::Command(Command::Startup)
+    );
+    assert_eq!(
+        press(&mut panel, Item::MiniToolbar),
+        Action::Command(Command::MiniToolbar)
+    );
+    on(&mut panel, Page::Shortcuts);
+    assert_eq!(
+        press(&mut panel, Item::Shortcut(ShortcutRow::Capture)),
+        Action::Command(Command::EditShortcut(ShortcutRow::Capture))
+    );
+    on(&mut panel, Page::Pointer);
+    let before = panel.settings.loupe_zoom;
+    assert_eq!(
+        panel.step(Item::Field(Field::LoupeZoom), 1),
+        Action::Changed {
+            save: true,
+            sound: false
+        }
+    );
+    assert_ne!(panel.settings.loupe_zoom, before);
+}
+
+/// Every Linux page keeps one window size in every language, nothing cut, and paints.
+#[test]
+fn every_linux_page_fits_every_language_and_paints() {
+    for magnifier in [false, true] {
+        for language in Language::ALL {
+            let mut panel = linux_panel(language, magnifier);
+            let size = panel.layout.size;
+            for &page in panel.platform.pages() {
+                on(&mut panel, page);
+                assert_eq!(panel.layout.size, size, "{language:?} {page:?}");
+                assert_eq!(
+                    panel.overflows(measure),
+                    Ok(Vec::new()),
+                    "{language:?} {page:?}"
+                );
+                let mut canvas = Recorder {
+                    size: panel.layout.size * 2.,
+                    ops: Vec::new(),
+                };
+                panel.paint(&mut canvas, 2., 0).unwrap();
+            }
+            // Narrower than Windows: the hidden rows leave no room behind.
+            let windows = panel_in(language).layout.size;
+            assert!(size.x <= windows.x && size.y <= windows.y, "{language:?}");
+        }
+    }
+}

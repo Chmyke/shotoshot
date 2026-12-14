@@ -380,10 +380,35 @@ pub fn buttons(region: Rect, width: u32, height: u32) -> Vec<Button> {
             },
         },
         1.,
-        false,
-        false,
+        Offer::CAPTURE,
         Fold::Full,
     )
+}
+
+/// The buttons a session adds or leaves out beyond the plain capture toolbar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Offer {
+    /// A board's own buttons, without Blur nor Live.
+    pub board: bool,
+    /// The box and text colour buttons.
+    pub label_colors: bool,
+    /// Live capture, where the platform has it (not Linux yet).
+    pub live: bool,
+}
+impl Offer {
+    /// A fresh capture on a platform with live capture.
+    pub const CAPTURE: Self = Self {
+        board: false,
+        label_colors: false,
+        live: true,
+    };
+    #[cfg(test)]
+    pub fn board(board: bool) -> Self {
+        Self {
+            board,
+            ..Self::CAPTURE
+        }
+    }
 }
 
 /// Buttons a board session adds to the action panel, before Close. They have no key.
@@ -401,16 +426,15 @@ const LABEL_ACTIONS: [(Key, Action); 2] = [
 ];
 
 /// Both panels beside `region`, clear of `badge` (the size badge and its button) and kept on
-/// `screen`, with the board's own buttons when `board` and the box and text colour buttons
-/// when `label_colors`, as much of it as `fold` shows. The layout is in 96-DPI logical pixels and scaled once here, so
+/// `screen`, with what `offer` adds or leaves out, as much of it as `fold` shows. The layout
+/// is in 96-DPI logical pixels and scaled once here, so
 /// buttons keep their apparent size on every screen.
 pub(crate) fn buttons_in(
     region: Rect,
     badge: Option<Rect>,
     screen: Rect,
     scale: f64,
-    board: bool,
-    label_colors: bool,
+    offer: Offer,
     fold: Fold,
 ) -> Vec<Button> {
     let resized = |r: Rect, factor: f64| Rect {
@@ -421,8 +445,7 @@ pub(crate) fn buttons_in(
         resized(region, 1. / scale),
         badge.map(|b| resized(b, 1. / scale)),
         resized(screen, 1. / scale),
-        board,
-        label_colors,
+        offer,
         fold,
     );
     for b in &mut buttons {
@@ -435,10 +458,14 @@ fn layout(
     region: Rect,
     badge: Option<Rect>,
     screen: Rect,
-    board: bool,
-    label_colors: bool,
+    offer: Offer,
     fold: Fold,
 ) -> Vec<Button> {
+    let Offer {
+        board,
+        label_colors,
+        live,
+    } = offer;
     let cell = 32.;
     let entries = SHORTCUTS.map(|(label, action, _, _, _)| (label, action));
     let is_tool = |a: Action| matches!(a, Action::Tool(_));
@@ -448,11 +475,12 @@ fn layout(
         .copied()
         .filter(|(_, a)| is_tool(*a) && !(board && *a == Action::Tool(Tool::Blur)))
         .collect();
-    // Nor a live screen: its button only said so, greyed (blind test of 2026-11-05).
+    // Nor a live screen: its button only said so, greyed (blind test of 2026-11-05). A
+    // platform without live capture shows no button that would do nothing.
     let mut actions: Vec<_> = entries
         .iter()
         .copied()
-        .filter(|(_, a)| !is_tool(*a) && !(board && *a == Action::Live))
+        .filter(|(_, a)| !is_tool(*a) && !((board || !live) && *a == Action::Live))
         .collect();
     if board {
         let close = actions.len().saturating_sub(1);

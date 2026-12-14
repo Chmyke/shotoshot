@@ -1,8 +1,10 @@
-//! ROLE: The first-install window on Linux: proposes Print Screen as the capture key, records
-//! another one if the user presses it, and binds it in the desktop's own shortcuts on Save.
+//! ROLE: The capture key window on Linux: proposes Print Screen at the first install (the key
+//! bound last when opened again from the menu), records another one if the user presses it,
+//! and binds it in the desktop's own shortcuts on Save.
 //! The same window as on Windows (`shotoshot_ui::shortcut_window`), drawn by `shotoshot-raster`.
 //! OWNER: The resident starts it in its own process (`--setup`) while no choice is recorded
-//! (`desktop_shortcut::needs_setup`): winit allows one event loop per process.
+//! (`desktop_shortcut::needs_setup`), and on the menu's or the launcher's "Capture shortcut":
+//! winit allows one event loop per process.
 //! INVARIANTS: Cancel, Escape or closing changes nothing, so the next start asks again. Only
 //! keys every desktop names are recorded (`desktop_shortcut::keysym`); Super is not offered.
 use crate::{desktop_shortcut, editor::present, keymap, notice};
@@ -35,7 +37,7 @@ pub const ARG: &str = "--setup";
 const PROBE_TIME: Duration = Duration::from_millis(1500);
 
 /// The name of a key the table does not name: letters and digits as printed.
-fn layout_name(key: u32) -> Option<String> {
+pub(crate) fn layout_name(key: u32) -> Option<String> {
     matches!(key, 48..=57 | 65..=90).then(|| char::from(key as u8).to_string())
 }
 
@@ -49,11 +51,11 @@ struct State {
     error: String,
 }
 impl State {
-    /// Print Screen proposed, Save focused: Enter accepts it, any other key replaces it.
-    fn first_run() -> Self {
+    /// `shortcut` proposed, Save focused: Enter accepts it, any other key replaces it.
+    fn proposing(shortcut: (u32, u32)) -> Self {
         Self {
             language: language(),
-            pending: Some((0, PRINT_SCREEN)),
+            pending: Some(shortcut),
             recording: false,
             focus: 2,
             held: 0,
@@ -175,8 +177,18 @@ struct App {
 /// Shows the window until the key is saved or the window dismissed. `probe`: the folder that
 /// receives the first frame; the window then closes after a moment, saving nothing.
 pub fn run(probe: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
-    let desktop = desktop_shortcut::desktop().ok_or("no desktop Shotoshot can set")?;
-    let state = State::first_run();
+    let Some(desktop) = desktop_shortcut::desktop() else {
+        if probe.is_some() {
+            return Err("no desktop Shotoshot can set".into());
+        }
+        // Opened from the menu on a desktop Shotoshot cannot set: the command to bind instead.
+        let command = desktop_shortcut::command()?;
+        let message = Text::with(Key::NoticeLinuxBindByHand, &[("command", &command)]);
+        return notice::show(&message.to_string(), notice::DURATION);
+    };
+    // The probe always shows the first-install proposal.
+    let recorded = probe.is_none().then(desktop_shortcut::recorded).flatten();
+    let state = State::proposing(recorded.unwrap_or((0, PRINT_SCREEN)));
     let mut raster = Raster::new();
     let layout = layout(&mut raster, &state);
     let mut app = App {
@@ -300,10 +312,12 @@ impl ApplicationHandler for App {
             return;
         }
         let title = tr_in(self.state.language, Key::SetupTitleCapture);
-        let attributes = Window::default_attributes()
-            .with_title(format!("{title} - Shotoshot"))
-            .with_resizable(false)
-            .with_inner_size(LogicalSize::new(self.layout.size.x, self.layout.size.y));
+        let attributes = crate::editor::named(
+            Window::default_attributes()
+                .with_title(format!("{title} - Shotoshot"))
+                .with_resizable(false)
+                .with_inner_size(LogicalSize::new(self.layout.size.x, self.layout.size.y)),
+        );
         let created = event_loop.create_window(attributes).map(Rc::new);
         let result = created.map_err(Box::<dyn Error>::from).and_then(|window| {
             let context = softbuffer::Context::new(window.clone())?;
@@ -379,7 +393,7 @@ mod tests {
 
     #[test]
     fn print_screen_is_proposed_and_saved_with_enter() {
-        let state = State::first_run();
+        let state = State::proposing((0, PRINT_SCREEN));
         assert_eq!(state.pending, Some((0, PRINT_SCREEN)));
         assert_eq!(state.focus, 2);
         assert_eq!(
@@ -389,8 +403,16 @@ mod tests {
     }
 
     #[test]
+    fn a_key_bound_before_is_proposed_again() {
+        let state = State::proposing((CTRL, 0x2C));
+        assert_eq!(state.pending, Some((CTRL, 0x2C)));
+        assert_eq!(state.focus, 2);
+        assert_eq!(state.hint(), tr_in(state.language, Key::SetupChangeHint));
+    }
+
+    #[test]
     fn another_key_replaces_it_and_unnamed_keys_are_ignored() {
-        let mut state = State::first_run();
+        let mut state = State::proposing((0, PRINT_SCREEN));
         state.held = CTRL | SHIFT;
         assert!(state.record(0x41));
         assert_eq!(state.pending, Some((CTRL | SHIFT, 0x41)));
@@ -405,7 +427,7 @@ mod tests {
     fn every_language_fits_and_paints_inside_the_window() {
         let mut raster = Raster::new();
         for language in Language::ALL {
-            let mut state = State::first_run();
+            let mut state = State::proposing((0, PRINT_SCREEN));
             state.language = language;
             let layout = layout(&mut raster, &state);
             assert!(
@@ -429,7 +451,7 @@ mod tests {
     #[test]
     fn a_long_refusal_grows_the_window() {
         let mut raster = Raster::new();
-        let mut state = State::first_run();
+        let mut state = State::proposing((0, PRINT_SCREEN));
         let before = layout(&mut raster, &state);
         state.error = "gsettings set: ".repeat(20);
         assert!(layout(&mut raster, &state).size.y > before.size.y);

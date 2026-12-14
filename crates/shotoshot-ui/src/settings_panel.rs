@@ -138,6 +138,54 @@ impl Page {
     }
 }
 
+/// The system hosting the window, and so the rows it honours. Windows shows every row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Platform {
+    #[default]
+    Windows,
+    /// No board, presentation layer, live capture nor OBS mirror; the capture key is bound in
+    /// the desktop's own shortcuts. `magnifier`: labwc's magnifier is there, whose zoom and size
+    /// the Magnifier page sets (its switch stays in the menu).
+    Linux { magnifier: bool },
+}
+const LINUX_PAGES: [Page; 2] = [Page::General, Page::Shortcuts];
+const LINUX_MAGNIFIER_PAGES: [Page; 3] = [Page::General, Page::Shortcuts, Page::Pointer];
+impl Platform {
+    /// The pages of the navigation, in order.
+    pub fn pages(self) -> &'static [Page] {
+        match self {
+            Self::Windows => &PAGES,
+            Self::Linux { magnifier: false } => &LINUX_PAGES,
+            Self::Linux { magnifier: true } => &LINUX_MAGNIFIER_PAGES,
+        }
+    }
+    /// Whether the window shows `item`, on its page.
+    pub fn shows(self, item: Item) -> bool {
+        let Self::Linux { magnifier } = self else {
+            return true;
+        };
+        match item {
+            Item::Nav(page) => self.pages().contains(&page),
+            Item::Startup | Item::MiniToolbar | Item::Language | Item::Updates => true,
+            Item::Shortcut(row) => row == ShortcutRow::Capture,
+            Item::Card(card) => magnifier && card == Card::Loupe,
+            Item::Field(field) => magnifier && matches!(field, Field::LoupeZoom | Field::LoupeSize),
+            Item::Reset => magnifier,
+            Item::Live
+            | Item::ObsMirror
+            | Item::InputScale
+            | Item::Duration
+            | Item::MoveInput
+            | Item::Shown(_) => false,
+        }
+    }
+    /// Whether the Pointer page draws its live preview and its cards their switch: the effects
+    /// are switched here only on Windows.
+    fn effects(self) -> bool {
+        self == Self::Windows
+    }
+}
+
 /// A shortcut the Shortcuts page shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ShortcutRow {
@@ -742,6 +790,8 @@ pub struct Panel {
     pub loupe_on: bool,
     pub values: Values,
     pub language: Language,
+    /// Set before `fit`: which rows and pages the window shows.
+    pub platform: Platform,
     pub page: Page,
     /// The one card that shows its settings; None when all are folded.
     pub open: Option<Card>,
@@ -799,6 +849,7 @@ impl Panel {
             loupe_on: false,
             values,
             language,
+            platform: Platform::Windows,
             page: Page::General,
             open: Some(Card::Halo),
             focus: Item::Nav(Page::General),
@@ -819,6 +870,30 @@ impl Panel {
     }
     fn text(&self, key: Key) -> &'static str {
         tr_in(self.language, key)
+    }
+    /// The pages of the navigation, as the host shows them.
+    fn pages(&self) -> &'static [Page] {
+        self.platform.pages()
+    }
+    /// A page's name: on Linux the Pointer page holds only the magnifier, and says so.
+    fn page_name(&self, page: Page) -> Key {
+        match (self.platform, page) {
+            (Platform::Linux { .. }, Page::Pointer) => Key::MenuMagnifier,
+            _ => page.name(),
+        }
+    }
+    fn page_icon(&self, page: Page) -> Icon {
+        match (self.platform, page) {
+            (Platform::Linux { .. }, Page::Pointer) => Icon::Loupe,
+            _ => page.icon(),
+        }
+    }
+    /// The cards the Pointer page shows.
+    fn cards(&self) -> Vec<Card> {
+        CARDS
+            .into_iter()
+            .filter(|card| self.platform.shows(Item::Card(*card)))
+            .collect()
     }
     fn width(&self, text: &str, size: f64, style: TextStyle) -> f64 {
         self.widths
@@ -886,7 +961,10 @@ impl Panel {
     /// The label of an item, as its row shows it.
     fn label(&self, item: Item) -> String {
         match item {
-            Item::Nav(page) => self.text(page.name()).into(),
+            Item::Nav(page) => self.text(self.page_name(page)).into(),
+            Item::Startup if self.platform != Platform::Windows => {
+                self.text(Key::SettingsStartAtLogin).into()
+            }
             Item::Startup => self.text(Key::MenuStartWithWindows).into(),
             Item::Live => self.text(Key::MenuLiveCaptureDefault).into(),
             Item::MiniToolbar => self.text(Key::SettingsMiniToolbar).into(),
@@ -906,7 +984,8 @@ impl Panel {
     }
     /// What a folded card says of its effect.
     fn summary(&self, card: Card) -> String {
-        if !self.card_on(card) {
+        // Without a switch here, a card always says its settings.
+        if self.platform.effects() && !self.card_on(card) {
             return self.text(Key::PointerOff).into();
         }
         let name = |field: Field| {
@@ -944,9 +1023,10 @@ impl Panel {
     fn texts(&self) -> Vec<(String, f64, TextStyle)> {
         use TextStyle::{Body, Caption, Strong, Title};
         let mut texts = Vec::new();
-        for page in PAGES {
-            texts.push((self.text(page.name()).to_string(), LABEL_SIZE, Body));
-            texts.push((self.text(page.name()).to_string(), TITLE_SIZE, Title));
+        for page in self.pages() {
+            let name = self.text(self.page_name(*page));
+            texts.push((name.to_string(), LABEL_SIZE, Body));
+            texts.push((name.to_string(), TITLE_SIZE, Title));
         }
         for item in [
             Item::Startup,
@@ -1042,10 +1122,10 @@ impl Panel {
         }
         let (page, open) = (self.page, self.open);
         let mut size = Point { x: 0., y: 0. };
-        for each in PAGES {
+        for &each in self.pages() {
             self.page = each;
             let cases: Vec<Option<Card>> = if each == Page::Pointer {
-                CARDS.map(Some).to_vec()
+                self.cards().into_iter().map(Some).collect()
             } else {
                 vec![open]
             };
@@ -1057,6 +1137,9 @@ impl Panel {
             }
         }
         (self.page, self.open) = (page, open);
+        // The language list opens inside the window, however few rows the host shows.
+        let list = 2. * LIST_PAD + Language::ALL.len() as f64 * LIST_ROW + 2. * NAV_PAD;
+        size.y = size.y.max(list);
         self.layout.size = Point {
             x: size.x.ceil(),
             y: size.y.ceil(),
@@ -1071,11 +1154,14 @@ impl Panel {
         self.layout.size = size;
     }
     fn nav_width(&self) -> f64 {
-        PAGES
+        self.pages()
             .iter()
             .map(|page| {
-                self.width(self.text(page.name()), LABEL_SIZE, TextStyle::Body)
-                    + 2. * (NAV_PAD + NAV_TEXT)
+                self.width(
+                    self.text(self.page_name(*page)),
+                    LABEL_SIZE,
+                    TextStyle::Body,
+                ) + 2. * (NAV_PAD + NAV_TEXT)
                     + NAV_ICON
                     + NAV_TEXT
             })
@@ -1110,6 +1196,7 @@ impl Panel {
             Item::InputScale | Item::Duration => self.segments_width(item),
             Item::Language => self.names_width() + 2. * SEGMENT_PAD + CHEVRON,
             Item::Updates => self.update_button_width(),
+            Item::Card(_) if !self.platform.effects() => CHEVRON,
             Item::Card(_) => SWITCH.x + CHEVRON + 12.,
             Item::Field(field) => match field.control() {
                 Control::Segments => self.segments_width(item),
@@ -1274,14 +1361,18 @@ impl Panel {
             ..Layout::default()
         };
         let mut top = NAV_PAD + 4.;
-        for page in PAGES {
+        for &page in self.pages() {
             layout
                 .nav
                 .push((page, area(NAV_PAD, top, nav_width - NAV_PAD, top + NAV_ROW)));
             top += NAV_ROW + 2.;
         }
         let left = nav_width + 8.;
-        let title = self.width(self.text(self.page.name()), TITLE_SIZE, TextStyle::Title);
+        let title = self.width(
+            self.text(self.page_name(self.page)),
+            TITLE_SIZE,
+            TextStyle::Title,
+        );
         layout.title = area(left, 0., left + title + TITLE_SIZE, TITLE_HEIGHT);
         let mut needed_width: f64 = title;
         let mut top = TITLE_HEIGHT;
@@ -1319,6 +1410,12 @@ impl Panel {
                         ],
                     ]
                 };
+                let host = self.platform;
+                let blocks: Vec<Vec<Item>> = blocks
+                    .into_iter()
+                    .map(|block| block.into_iter().filter(|i| host.shows(*i)).collect())
+                    .filter(|block: &Vec<Item>| !block.is_empty())
+                    .collect();
                 let items: Vec<Item> = blocks.concat();
                 let label = self.label_width(&items);
                 let control = items
@@ -1358,7 +1455,18 @@ impl Panel {
                 }
             }
             Page::Shortcuts => {
-                let items: Vec<Item> = SHORTCUT_ROWS.map(Item::Shortcut).to_vec();
+                let host = self.platform;
+                let shown = |row: &&ShortcutRow| host.shows(Item::Shortcut(**row));
+                let groups: Vec<(Key, Vec<ShortcutRow>)> = SHORTCUT_GROUPS
+                    .iter()
+                    .map(|(key, rows)| (*key, rows.iter().filter(shown).copied().collect()))
+                    .filter(|(_, rows): &(Key, Vec<ShortcutRow>)| !rows.is_empty())
+                    .collect();
+                let items: Vec<Item> = SHORTCUT_ROWS
+                    .iter()
+                    .filter(shown)
+                    .map(|row| Item::Shortcut(*row))
+                    .collect();
                 // Room for a row being changed, so that changing one never resizes the window.
                 let before = Text::with_in(
                     self.language,
@@ -1378,14 +1486,14 @@ impl Panel {
                     .iter()
                     .map(|i| self.control_width(*i) + EDIT_BUTTON + 8.)
                     .fold(EDIT_WIDTH, f64::max);
-                let groups = SHORTCUT_GROUPS
+                let group_width = groups
                     .iter()
                     .map(|(key, _)| self.width(self.text(*key), LABEL_SIZE, TextStyle::Strong))
                     .fold(0., f64::max);
-                let needed = (2. * ROW_PAD + label + GAP + control).max(groups);
+                let needed = (2. * ROW_PAD + label + GAP + control).max(group_width);
                 needed_width = needed_width.max(needed);
                 let right = content_right(needed, layout.size.x);
-                for (index, (key, rows)) in SHORTCUT_GROUPS.iter().enumerate() {
+                for (index, (key, rows)) in groups.iter().enumerate() {
                     if index > 0 {
                         top += 6.;
                     }
@@ -1407,12 +1515,15 @@ impl Panel {
                 }
             }
             Page::Pointer => {
-                let headers: Vec<Item> = CARDS.map(Item::Card).to_vec();
-                let fields: Vec<Item> = CARDS
+                let host = self.platform;
+                let cards = self.cards();
+                let headers: Vec<Item> = cards.iter().map(|card| Item::Card(*card)).collect();
+                let fields: Vec<Item> = cards
                     .iter()
                     .flat_map(|card| card.fields().iter().map(|f| Item::Field(*f)))
+                    .filter(|item| host.shows(*item))
                     .collect();
-                let header_text = CARDS
+                let header_text = cards
                     .iter()
                     .map(|card| {
                         self.width(self.text(card.title()), LABEL_SIZE, TextStyle::Body)
@@ -1429,19 +1540,27 @@ impl Panel {
                     .fold(0., f64::max);
                 let body = 2. * ROW_PAD + FIELD_INDENT + label + GAP + control;
                 let cards_width = header.max(body);
-                needed_width = needed_width.max(cards_width + MARGIN + PREVIEW.x);
+                // The preview takes the right of the page where the effects are shown live.
+                let preview = if host.effects() {
+                    MARGIN + PREVIEW.x
+                } else {
+                    0.
+                };
+                needed_width = needed_width.max(cards_width + preview);
                 let right = if natural {
                     left + cards_width
                 } else {
-                    layout.size.x - MARGIN - PREVIEW.x - MARGIN
+                    layout.size.x - preview - MARGIN
                 };
-                layout.preview = area(
-                    right + MARGIN,
-                    top,
-                    right + MARGIN + PREVIEW.x,
-                    top + PREVIEW.y,
-                );
-                for card in CARDS {
+                if host.effects() {
+                    layout.preview = area(
+                        right + MARGIN,
+                        top,
+                        right + MARGIN + PREVIEW.x,
+                        top + PREVIEW.y,
+                    );
+                }
+                for card in cards {
                     let row = area(left, top, right, top + CARD_HEADER);
                     layout.zones.push(Zone {
                         item: Item::Card(card),
@@ -1456,7 +1575,9 @@ impl Panel {
                         for field in card.fields() {
                             // Without its own condition met, a dependent setting would do nothing:
                             // it is left out, except to measure the page.
-                            if !natural && !self.visible(*field) {
+                            if (!natural && !self.visible(*field))
+                                || !host.shows(Item::Field(*field))
+                            {
                                 continue;
                             }
                             let item = Item::Field(*field);
@@ -1486,7 +1607,7 @@ impl Panel {
                 top = top.max(layout.preview.max.y);
             }
         }
-        let nav_height = NAV_PAD + 4. + PAGES.len() as f64 * (NAV_ROW + 2.);
+        let nav_height = NAV_PAD + 4. + self.pages().len() as f64 * (NAV_ROW + 2.);
         let needed = Point {
             x: left + needed_width + MARGIN,
             y: (top + MARGIN).max(nav_height),
@@ -1568,14 +1689,14 @@ impl Panel {
             }
         }
         for (page, r) in &self.layout.nav {
-            let text = self.text(page.name());
+            let text = self.text(self.page_name(*page));
             if measure(text, LABEL_SIZE, TextStyle::Body)?
                 > r.size().x - 3. * NAV_TEXT - NAV_ICON + 0.5
             {
                 cut.push(text.into());
             }
         }
-        let title = self.text(self.page.name());
+        let title = self.text(self.page_name(self.page));
         if self.layout.title.max.x > self.layout.size.x
             || measure(title, TITLE_SIZE, TextStyle::Title)? > self.layout.title.size().x + 0.5
         {
@@ -1825,14 +1946,15 @@ impl Panel {
                 Action::Command(Command::Show(shown))
             }
             Item::Card(card) => {
-                if (steps > 0) == self.card_on(card) {
+                if !self.platform.effects() || (steps > 0) == self.card_on(card) {
                     return Action::None;
                 }
                 self.toggle_card(card)
             }
             Item::Nav(page) => {
-                let index = PAGES.iter().position(|p| *p == page).unwrap_or(0) as i32;
-                let next = PAGES[(index + steps).clamp(0, PAGES.len() as i32 - 1) as usize];
+                let pages = self.pages();
+                let index = pages.iter().position(|p| *p == page).unwrap_or(0) as i32;
+                let next = pages[(index + steps).clamp(0, pages.len() as i32 - 1) as usize];
                 self.show_page(next);
                 self.focus = Item::Nav(next);
                 Action::Repaint
@@ -2032,7 +2154,10 @@ impl Panel {
             Item::Language => self.open_language_list(),
             Item::Updates => self.press_updates(),
             Item::Card(card) => {
-                if r.expanded(4.).contains(p) && p.x >= r.max.x - SWITCH.x - 4. {
+                if self.platform.effects()
+                    && r.expanded(4.).contains(p)
+                    && p.x >= r.max.x - SWITCH.x - 4.
+                {
                     self.toggle_card(card)
                 } else {
                     self.open_card(card);
@@ -2170,9 +2295,9 @@ impl Panel {
     }
     /// Every item of the window in focus order: the pages, then the current page's rows.
     fn order(&self) -> Vec<Item> {
-        PAGES
-            .map(Item::Nav)
-            .into_iter()
+        self.pages()
+            .iter()
+            .map(|page| Item::Nav(*page))
             .chain(self.layout.zones.iter().map(|zone| zone.item))
             .collect()
     }

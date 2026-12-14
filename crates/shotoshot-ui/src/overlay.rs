@@ -9,7 +9,8 @@ use shotoshot_text::{Key, Language, Text, language, tr, tr_in};
 const ACCENT: Ink = Ink::solid([100, 170, 255]);
 /// Opacity of the black over everything outside the region.
 pub(crate) const SHADE_ALPHA: f32 = 0.48;
-const SHADE: Ink = Ink::with_alpha([0, 0, 0], SHADE_ALPHA);
+/// The black laid over everything outside the region.
+pub const SHADE: Ink = Ink::with_alpha([0, 0, 0], SHADE_ALPHA);
 const DARK: Ink = Ink::solid([32, 32, 32]);
 /// What the eraser's sweep removes on release.
 const ERASING: Ink = Ink::solid([235, 64, 52]);
@@ -35,6 +36,12 @@ impl Capture {
     /// outside the region (the whole frame before a selection) and, inside it, the
     /// background's coats when there are any.
     pub fn draw_underlay<C: Canvas>(&self, canvas: &mut C) -> Result<(), C::Error> {
+        self.draw_underlay_unshaded(canvas)?;
+        self.draw_shade(canvas)
+    }
+    /// `draw_underlay` without its shade, for a host that lays the shade itself from a
+    /// shaded copy of the capture (`shotoshot_raster::shade`); `draw_shade` follows.
+    pub fn draw_underlay_unshaded<C: Canvas>(&self, canvas: &mut C) -> Result<(), C::Error> {
         let image = &self.image;
         let patches = BlurPatch::all(self.editor.objects(), image.width, image.height);
         if !patches.is_empty() {
@@ -42,14 +49,21 @@ impl Capture {
                 patches[i].pixels(&image.pixels, image.width)
             })?;
         }
-        let screen = self.screen();
         let Some(r) = self.region else {
-            return canvas.fill_rect(screen, SHADE);
+            return Ok(());
         };
         let objects = self.editor.objects();
         for coat in self.editor.background() {
             canvas.fill_rect_except(r, &holes(coat, objects, 0), Ink::solid(coat.color))?;
         }
+        Ok(())
+    }
+    /// The shade over everything outside the region, over the whole frame before one.
+    pub fn draw_shade<C: Canvas>(&self, canvas: &mut C) -> Result<(), C::Error> {
+        let screen = self.screen();
+        let Some(r) = self.region else {
+            return canvas.fill_rect(screen, SHADE);
+        };
         for outside in [
             Rect {
                 min: screen.min,

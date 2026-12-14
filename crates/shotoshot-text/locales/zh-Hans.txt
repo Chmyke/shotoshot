@@ -165,6 +165,7 @@ notice.preferences = 设置已保存。
 notice.saved_editable = 可编辑图像已保存，包含整个屏幕。
 notice.color_copied = 已复制颜色代码。
 notice.instant_saved = 截图已保存到桌面：{name}
+notice.saved_in = 图像已保存到 {folder}：{name}
 notice.ready = Shotoshot 已运行：按 {shortcut} 截图。菜单在时钟旁边。
 notice.shape_armed = 用鼠标画出来。按 Esc 取消。
 notice.instant_unavailable = 即时截图快捷键不可用。请在 Shotoshot 设置中更改。
@@ -183,6 +184,8 @@ error.stopped = 发生意外的内部错误。Shotoshot 已停止。
 error.already_running = Shotoshot 已在运行。请使用其通知区域图标。
 error.editor_start = 编辑器无法启动。请重新截图。
 error.screenshot_refused = 桌面拒绝了截图。
+error.screenshot_no_answer = 桌面没有响应截图请求。
+error.screenshot_not_taken = 桌面无法完成截图。
 error.capture_shortcut_in_use = 截图快捷键已被占用。请选择其他组合。
 error.shortcut_in_use = 快捷键 {shortcut} 已被占用。未启用任何新功能。
 error.presentation_busy = 请先完成当前截图，再更改演示设置。
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Shotoshot 语言
 installer.language.description = 以后可以在 Shotoshot 设置中更改。
 installer.shoto_file = 可编辑的 Shotoshot 图像
+linux.entry_comment = 截取、标注并分享屏幕区域
+linux.open_comment = 编辑可编辑的 Shotoshot 图像
 
 # Pointer effects
 pointer.section_halo = 光圈
@@ -301,6 +306,7 @@ settings.edit_press = 按下新的快捷键
 settings.edit_more = 再加一个字母或按键
 settings.edit_saved = 已保存，之前：{keys}
 settings.start_with_windows_note = 登录后即可截图。
+settings.start_at_login = 登录时启动
 settings.live_capture_note = 截图会持续更新，直到你复制或保存它。
 settings.mini_toolbar = 迷你工具栏
 settings.mini_toolbar_note = 截图只显示画笔、复制和保存。⋯ 显示其余工具。

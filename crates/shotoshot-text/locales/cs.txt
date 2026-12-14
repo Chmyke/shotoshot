@@ -165,6 +165,7 @@ notice.preferences = Nastavení uloženo.
 notice.saved_editable = Upravitelný obrázek uložen i s obrazovkou.
 notice.color_copied = Kód barvy zkopírován.
 notice.instant_saved = Snímek uložen na plochu: {name}
+notice.saved_in = Obrázek uložen do {folder}: {name}
 notice.ready = Shotoshot běží: {shortcut} pořídí snímek. Jeho nabídka je u hodin.
 notice.shape_armed = Nakreslete ji myší. Esc zruší.
 notice.instant_unavailable = Zkratka okamžitého snímku není k dispozici. Změňte ji v nastavení Shotoshot.
@@ -183,6 +184,8 @@ error.stopped = Neočekávaná vnitřní chyba. Shotoshot se zastavil.
 error.already_running = Shotoshot už běží. Použijte jeho ikonu v oznamovací oblasti.
 error.editor_start = Editor se nepodařilo spustit. Zkuste snímat znovu.
 error.screenshot_refused = Pracovní prostředí snímek odmítlo.
+error.screenshot_no_answer = Pracovní prostředí neodpovědělo na žádost o snímek.
+error.screenshot_not_taken = Pracovní prostředí nemohlo pořídit snímek.
 error.capture_shortcut_in_use = Zkratka pro snímání se už používá. Zvolte jinou kombinaci.
 error.shortcut_in_use = Zkratka {shortcut} se už používá. Žádná další funkce nebyla zapnuta.
 error.presentation_busy = Před změnou nastavení prezentace dokončete aktuální snímání.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Jazyk aplikace Shotoshot
 installer.language.description = Později ho můžete změnit v nastavení Shotoshot.
 installer.shoto_file = Upravitelný obrázek Shotoshot
+linux.entry_comment = Zachyťte, popište a sdílejte část obrazovky
+linux.open_comment = Upravit upravitelný obrázek Shotoshot
 
 # Pointer effects
 pointer.section_halo = Zvýraznění
@@ -301,6 +306,7 @@ settings.edit_press = Stiskni novou zkratku
 settings.edit_more = Přidej písmeno nebo klávesu
 settings.edit_saved = Uloženo, dříve: {keys}
 settings.start_with_windows_note = Připraveno k snímání hned po přihlášení.
+settings.start_at_login = Spouštět po přihlášení
 settings.live_capture_note = Snímek se aktualizuje, dokud ho nezkopírujete nebo neuložíte.
 settings.mini_toolbar = Mini panel nástrojů
 settings.mini_toolbar_note = Snímky ukazují jen pero, kopírování a uložení. ⋯ ukáže zbytek.

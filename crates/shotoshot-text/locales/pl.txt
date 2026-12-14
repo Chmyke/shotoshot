@@ -165,6 +165,7 @@ notice.preferences = Ustawienia zapisane.
 notice.saved_editable = Zapisano edytowalny obraz wraz z ekranem.
 notice.color_copied = Skopiowano kod koloru.
 notice.instant_saved = Zrzut zapisany na pulpicie: {name}
+notice.saved_in = Obraz zapisany w {folder}: {name}
 notice.ready = Shotoshot działa: {shortcut} robi zrzut ekranu. Menu jest przy zegarze.
 notice.shape_armed = Narysuj ją myszą. Esc anuluje.
 notice.instant_unavailable = Skrót natychmiastowego zrzutu niedostępny. Zmień go w ustawieniach Shotoshot.
@@ -183,6 +184,8 @@ error.stopped = Nieoczekiwany błąd wewnętrzny. Shotoshot został zatrzymany.
 error.already_running = Shotoshot już działa. Użyj jego ikony w obszarze powiadomień.
 error.editor_start = Nie udało się uruchomić edytora. Spróbuj przechwycić ponownie.
 error.screenshot_refused = Pulpit odrzucił zrzut ekranu.
+error.screenshot_no_answer = Pulpit nie odpowiedział na prośbę o zrzut ekranu.
+error.screenshot_not_taken = Pulpit nie mógł wykonać zrzutu ekranu.
 error.capture_shortcut_in_use = Skrót przechwytywania jest już używany. Wybierz inną kombinację.
 error.shortcut_in_use = Skrót {shortcut} jest już używany. Nie włączono żadnej dodatkowej funkcji.
 error.presentation_busy = Zakończ bieżące przechwytywanie, zanim zmienisz ustawienia prezentacji.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Język Shotoshot
 installer.language.description = Możesz go później zmienić w ustawieniach Shotoshot.
 installer.shoto_file = Edytowalny obraz Shotoshot
+linux.entry_comment = Przechwytuj, opisuj i udostępniaj fragment ekranu
+linux.open_comment = Edytuj edytowalny obraz Shotoshot
 
 # Pointer effects
 pointer.section_halo = Podświetlenie
@@ -301,6 +306,7 @@ settings.edit_press = Naciśnij nowy skrót
 settings.edit_more = Dodaj literę lub klawisz
 settings.edit_saved = Zapisano, wcześniej: {keys}
 settings.start_with_windows_note = Gotowy do przechwytywania zaraz po zalogowaniu.
+settings.start_at_login = Uruchamiaj po zalogowaniu
 settings.live_capture_note = Zrzut odświeża się, dopóki go nie skopiujesz lub nie zapiszesz.
 settings.mini_toolbar = Mini pasek narzędzi
 settings.mini_toolbar_note = Zrzuty pokazują tylko pióro, kopiowanie i zapis. ⋯ pokazuje resztę.

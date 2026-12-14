@@ -1,7 +1,11 @@
 #!/bin/sh
 # Removes what install.sh added; captures and editable images you saved are kept.
 set -eu
+here=$(cd "$(dirname "$0")" && pwd)
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
+# The resident first: it would otherwise run on a removed program, its magnifier still on.
+. "$here/resident.sh"
+stop_resident "$here/shotoshot" "$HOME/.local/bin/shotoshot"
 # The magnifier's blocks in labwc's files, the rest of them untouched.
 if [ -x "$HOME/.local/bin/shotoshot" ]; then "$HOME/.local/bin/shotoshot" --linux-magnifier-off || true; fi
 # The capture key given back to the desktop's own screenshot tool.

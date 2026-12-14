@@ -165,6 +165,7 @@ notice.preferences = 設定を保存しました。
 notice.saved_editable = 編集可能な画像を画面ごと保存しました。
 notice.color_copied = カラーコードをコピーしました。
 notice.instant_saved = デスクトップに保存しました: {name}
+notice.saved_in = {folder} に保存しました: {name}
 notice.ready = Shotoshot を起動しました。{shortcut} でスクリーンショット。メニューは時計の近くです。
 notice.shape_armed = マウスで描いてください。Esc でキャンセル。
 notice.instant_unavailable = 即時スクリーンショットのショートカットが使えません。Shotoshot の設定で変更してください。
@@ -183,6 +184,8 @@ error.stopped = 予期しない内部エラーが発生しました。Shotoshot 
 error.already_running = Shotoshot はすでに実行中です。通知領域のアイコンを使用してください。
 error.editor_start = エディターを起動できませんでした。もう一度キャプチャしてください。
 error.screenshot_refused = デスクトップがスクリーンショットを拒否しました。
+error.screenshot_no_answer = デスクトップがスクリーンショットの要求に応答しませんでした。
+error.screenshot_not_taken = デスクトップがスクリーンショットを撮影できませんでした。
 error.capture_shortcut_in_use = キャプチャのショートカットはすでに使用されています。別の組み合わせを選んでください。
 error.shortcut_in_use = ショートカット {shortcut} はすでに使用されています。機能は追加されていません。
 error.presentation_busy = プレゼンテーションの設定を変更する前に、現在のキャプチャを終えてください。
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Shotoshot の言語
 installer.language.description = 後で Shotoshot の設定から変更できます。
 installer.shoto_file = 編集可能な Shotoshot 画像
+linux.entry_comment = 画面の範囲をキャプチャして注釈を付け、共有
+linux.open_comment = 編集可能な Shotoshot 画像を編集
 
 # Pointer effects
 pointer.section_halo = 強調
@@ -301,6 +306,7 @@ settings.edit_press = 新しいショートカットを押してください
 settings.edit_more = 文字かキーを追加してください
 settings.edit_saved = 保存しました（以前: {keys}）
 settings.start_with_windows_note = サインインしてすぐにキャプチャできます。
+settings.start_at_login = ログイン時に開始
 settings.live_capture_note = コピーまたは保存するまでキャプチャが更新され続けます。
 settings.mini_toolbar = ミニツールバー
 settings.mini_toolbar_note = キャプチャにはペン、コピー、保存だけを表示します。⋯ で残りを表示します。

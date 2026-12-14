@@ -165,6 +165,7 @@ notice.preferences = Ayarlar kaydedildi.
 notice.saved_editable = Düzenlenebilir görüntü ekranla birlikte kaydedildi.
 notice.color_copied = Renk kodu kopyalandı.
 notice.instant_saved = Ekran görüntüsü masaüstüne kaydedildi: {name}
+notice.saved_in = Görüntü {folder} klasörüne kaydedildi: {name}
 notice.ready = Shotoshot çalışıyor: {shortcut} ekran görüntüsü alır. Menüsü saatin yanında.
 notice.shape_armed = Fareyle çizin. İptal için Esc.
 notice.instant_unavailable = Anında ekran görüntüsü kısayolu kullanılamıyor. Shotoshot ayarlarından değiştirin.
@@ -183,6 +184,8 @@ error.stopped = Beklenmeyen bir iç hata oluştu. Shotoshot durdu.
 error.already_running = Shotoshot zaten çalışıyor. Bildirim alanındaki simgesini kullanın.
 error.editor_start = Düzenleyici başlatılamadı. Lütfen yeniden yakalamayı deneyin.
 error.screenshot_refused = Masaüstü ekran görüntüsünü reddetti.
+error.screenshot_no_answer = Masaüstü ekran görüntüsü isteğine yanıt vermedi.
+error.screenshot_not_taken = Masaüstü ekran görüntüsünü alamadı.
 error.capture_shortcut_in_use = Yakalama kısayolu zaten kullanımda. Başka bir kombinasyon seçin.
 error.shortcut_in_use = {shortcut} kısayolu zaten kullanımda. Ek özellik etkinleştirilmedi.
 error.presentation_busy = Sunum ayarlarını değiştirmeden önce geçerli yakalamayı bitirin.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Shotoshot dili
 installer.language.description = Daha sonra Shotoshot ayarlarından değiştirebilirsiniz.
 installer.shoto_file = Düzenlenebilir Shotoshot görüntüsü
+linux.entry_comment = Ekranın bir bölümünü yakala, not ekle ve paylaş
+linux.open_comment = Düzenlenebilir bir Shotoshot görüntüsünü düzenle
 
 # Pointer effects
 pointer.section_halo = Hale
@@ -301,6 +306,7 @@ settings.edit_press = Yeni kısayola bas
 settings.edit_more = Bir harf veya tuş ekle
 settings.edit_saved = Kaydedildi, önceki: {keys}
 settings.start_with_windows_note = Oturum açar açmaz yakalamaya hazır.
+settings.start_at_login = Oturum açılınca başlat
 settings.live_capture_note = Yakalama, kopyalayana veya kaydedene kadar güncellenir.
 settings.mini_toolbar = Mini araç çubuğu
 settings.mini_toolbar_note = Yakalamalarda yalnızca kalem, kopyala ve kaydet görünür. ⋯ gerisini gösterir.

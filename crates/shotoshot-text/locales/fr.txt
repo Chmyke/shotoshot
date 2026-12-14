@@ -165,6 +165,7 @@ notice.preferences = Paramètres enregistrés.
 notice.saved_editable = Image modifiable enregistrée, écran compris.
 notice.color_copied = Code couleur copié.
 notice.instant_saved = Capture enregistrée sur le Bureau : {name}
+notice.saved_in = Image enregistrée dans {folder} : {name}
 notice.ready = Shotoshot est lancé : {shortcut} fait une capture. Son menu est près de l'horloge.
 notice.shape_armed = Tracez-la à la souris. Échap pour annuler.
 notice.instant_unavailable = Raccourci de capture instantanée indisponible. Changez-le dans les paramètres de Shotoshot.
@@ -183,6 +184,8 @@ error.stopped = Défaillance interne inattendue. Shotoshot s’est arrêté.
 error.already_running = Shotoshot est déjà lancé. Utilisez son icône dans la zone de notification.
 error.editor_start = L’éditeur n’a pas pu démarrer. Essayez une nouvelle capture.
 error.screenshot_refused = Le bureau a refusé la capture.
+error.screenshot_no_answer = Le bureau n’a pas répondu à la demande de capture.
+error.screenshot_not_taken = Le bureau n’a pas pu faire la capture.
 error.capture_shortcut_in_use = Le raccourci de capture est déjà utilisé. Choisissez une autre combinaison.
 error.shortcut_in_use = Le raccourci {shortcut} est déjà utilisé. Aucune fonction n’a été ajoutée.
 error.presentation_busy = Terminez la capture en cours avant de modifier les paramètres de présentation.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Langue de Shotoshot
 installer.language.description = Vous pourrez la changer plus tard dans les paramètres de Shotoshot.
 installer.shoto_file = Image Shotoshot modifiable
+linux.entry_comment = Capturer, annoter et partager une zone de l'écran
+linux.open_comment = Modifier une image Shotoshot modifiable
 
 # Pointer effects
 pointer.section_halo == Halo
@@ -301,6 +306,7 @@ settings.edit_press = Appuyez sur le nouveau raccourci
 settings.edit_more = Ajoutez une lettre ou une touche
 settings.edit_saved = Enregistré, avant : {keys}
 settings.start_with_windows_note = Prêt à capturer dès l’ouverture de session.
+settings.start_at_login = Lancer à l’ouverture de session
 settings.live_capture_note = La capture se met à jour jusqu’à ce que vous la copiiez ou l’enregistriez.
 settings.mini_toolbar = Mini barre d’outils
 settings.mini_toolbar_note = Les captures n’affichent que le crayon, la copie et l’enregistrement. ⋯ montre le reste.

@@ -70,7 +70,7 @@ impl Panel {
             }
             icon::draw(
                 canvas,
-                page.icon(),
+                self.page_icon(*page),
                 Point {
                     x: r.min.x + u(NAV_TEXT),
                     y: r.center().y - u(NAV_ICON / 2.),
@@ -87,7 +87,7 @@ impl Panel {
             };
             left_text(
                 canvas,
-                self.text(page.name()),
+                self.text(self.page_name(*page)),
                 text_area,
                 u(LABEL_SIZE),
                 TextStyle::Body,
@@ -96,7 +96,7 @@ impl Panel {
         }
         left_text(
             canvas,
-            self.text(self.page.name()),
+            self.text(self.page_name(self.page)),
             px(zones.title),
             u(TITLE_SIZE),
             TextStyle::Title,
@@ -153,7 +153,7 @@ impl Panel {
                 }
             }
         }
-        if self.page == Page::Pointer {
+        if self.page == Page::Pointer && self.platform.effects() {
             self.paint_preview(canvas, scale, now)?;
         }
         if self.keyboard && self.language_list.is_none() {
@@ -420,6 +420,9 @@ impl Panel {
                     self.open == Some(card),
                     scale,
                 )?;
+                if !self.platform.effects() {
+                    return Ok(());
+                }
                 switch(canvas, control, self.card_on(card), scale)
             }
             Item::Updates => {

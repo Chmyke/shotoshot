@@ -57,7 +57,7 @@ function Get-RunScript([string]$Dir, [string[]]$Tests, [switch]$Diagnostic) {
             '[ -s "$d/out/setup.png" ] || { status=1; echo "FAILED: setup window not drawn"; }; ' +
             'if [ -e "$d/labwc/rc.setup" ]; then cmp -s "$d/labwc/rc.setup" "$c/rc.xml" || { status=1; echo "FAILED: setup left rc.xml changed (put back)"; cp -p "$d/labwc/rc.setup" "$c/rc.xml"; LABWC_PID=$pid labwc --reconfigure; }; ' +
             'elif [ -e "$c/rc.xml" ]; then status=1; echo "FAILED: setup left an rc.xml (removed)"; rm -f "$c/rc.xml"; LABWC_PID=$pid labwc --reconfigure; fi; fi; ' +
-            # The resident must publish its notification-area icon, then stop.
+            # The resident must publish its notification-area icon, then quit when --quit asks.
             # Own lock directory: an installed resident may already hold the session lock.
             # Own settings too, with the capture key already answered: no first-install window.
             'mkdir -p "$d/xdg" "$d/cfg/shotoshot"; printf "shotoshot-desktop-shortcut-1
@@ -66,7 +66,10 @@ desktop none
             'XDG_CONFIG_HOME="$d/cfg" XDG_RUNTIME_DIR="$d/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus ' +
             'nice -n 10 ./shotoshot & pid=$!; sleep 3; ' +
             'if busctl --user list 2>/dev/null | grep -q "StatusNotifierItem-$pid"; then echo "resident: tray icon registered"; ' +
-            'else status=1; echo "FAILED: resident tray icon"; fi; kill $pid; wait $pid 2>/dev/null; '
+            'else status=1; echo "FAILED: resident tray icon"; fi; ' +
+            # --quit returns once the lock is let go, that is when the resident ends.
+            'if XDG_RUNTIME_DIR="$d/xdg" ./shotoshot --quit; then wait $pid 2>/dev/null; echo "resident: quit on request"; ' +
+            'else status=1; echo "FAILED: resident --quit"; kill $pid 2>/dev/null; wait $pid 2>/dev/null; fi; '
     }
     $script + 'exit $status'
 }
@@ -160,8 +163,9 @@ if (-not $env:CARGO_ZIGBUILD_ZIG_PATH) {
 . (Join-Path $PSScriptRoot 'tools/msvc-env.ps1')
 Push-Location $PSScriptRoot
 try {
-    # Debian 12 (Raspberry Pi OS Bookworm) ships glibc 2.36.
-    $artifacts = cargo zigbuild --target "$target.2.36" --workspace --tests --locked --message-format json |
+    # The glibc of the published archives (packaging/build-linux.ps1): what is tested is what
+    # ships. Debian 12 (Raspberry Pi OS Bookworm, glibc 2.36) runs it.
+    $artifacts = cargo zigbuild --target "$target.2.31" --workspace --tests --locked --message-format json |
         Where-Object { $_ -like '{*' } | ForEach-Object { $_ | ConvertFrom-Json }
     if ($LASTEXITCODE -ne 0) { throw 'Cross-compilation failed.' }
     $tests = @($artifacts | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.executable } |
@@ -170,7 +174,7 @@ try {
     if (@($names | Select-Object -Unique).Count -ne $names.Count) { throw "Two test binaries share a name: $names" }
     $copied = $tests
     if ($Diagnostic) {
-        cargo zigbuild --target "$target.2.36" --release --locked -p shotoshot-app --bin shotoshot
+        cargo zigbuild --target "$target.2.31" --release --locked -p shotoshot-app --bin shotoshot
         if ($LASTEXITCODE -ne 0) { throw 'Release cross-compilation failed.' }
         $copied += Join-Path $PSScriptRoot "target/$target/release/shotoshot"
     }
@@ -181,7 +185,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Copy failed.' }
         if ($Diagnostic) {
             # The package as build-linux.ps1 lays it out, for the install check.
-            $scripts = 'packaging/linux/install.sh', 'packaging/linux/uninstall.sh', 'packaging/test-linux-install.sh'
+            $scripts = 'packaging/linux/install.sh', 'packaging/linux/uninstall.sh', 'packaging/linux/texts.sh',
+                'packaging/linux/resident.sh', 'packaging/test-linux-install.sh'
             scp -q -o BatchMode=yes @scripts "${RemoteHost}:$dir/package/"
             if ($LASTEXITCODE -ne 0) { throw 'Copy failed.' }
             $icons = 32, 48, 256 | ForEach-Object { "crates/shotoshot-app/assets/shotoshot-$_.png" }

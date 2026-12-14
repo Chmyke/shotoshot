@@ -32,6 +32,7 @@ pub enum FieldKey {
     Paste,
 }
 
+#[derive(Clone)]
 pub struct TextField {
     pub position: Point,
     /// Existing text object being edited; hidden from the annotations meanwhile.
@@ -54,6 +55,9 @@ pub struct TextField {
     anchor: usize,
     dragging: bool,
     undo: Vec<(String, usize, usize)>,
+    /// What an input method is composing at the caret: shown underlined in place of the
+    /// selection, not part of the text until committed through `insert`.
+    preedit: String,
 }
 
 impl TextField {
@@ -90,6 +94,7 @@ impl TextField {
                 single_line: false,
                 dragging: false,
                 undo: Vec::new(),
+                preedit: String::new(),
             },
             _ => Self {
                 position: p,
@@ -106,6 +111,7 @@ impl TextField {
                 anchor: 0,
                 dragging: false,
                 undo: Vec::new(),
+                preedit: String::new(),
             },
         }
     }
@@ -126,6 +132,7 @@ impl TextField {
             text,
             dragging: false,
             undo: Vec::new(),
+            preedit: String::new(),
         }
     }
     pub fn text(&self) -> &str {
@@ -137,6 +144,35 @@ impl TextField {
     pub(crate) fn select_all(&mut self) {
         self.anchor = 0;
         self.caret = self.text.len();
+    }
+    /// Shows `text` as what an input method is composing at the caret; empty ends it.
+    pub fn set_preedit(&mut self, text: &str) {
+        text.clone_into(&mut self.preedit);
+    }
+    pub fn preedit(&self) -> &str {
+        &self.preedit
+    }
+    /// Where the caret stands, one line high, in the coordinates the field is drawn in
+    /// (rotation applied to its top): what an input method places its window by.
+    pub fn caret_box(&self, measure: &mut impl FnMut(&str) -> Point) -> Rect {
+        let lines = self.lines(measure);
+        let row = Self::row(&lines, self.caret);
+        let line_height = self.line_height(measure);
+        let width = self.block(measure).x;
+        let start = lines[row].start;
+        let local = Point {
+            x: self.indent(&lines, row, width, measure) + measure(&self.text[start..self.caret]).x,
+            y: row as f64 * line_height,
+        };
+        let top = rotate_point(self.position + local, self.center(measure), self.rotation);
+        Rect {
+            min: top,
+            max: top
+                + Point {
+                    x: 1.,
+                    y: line_height,
+                },
+        }
     }
     /// Selected byte range, ordered.
     pub fn selection(&self) -> (usize, usize) {
@@ -346,14 +382,29 @@ impl TextField {
     }
     /// Byte offset nearest to `p` and whether `p` lies on the field's text or its panel.
     pub fn hit(&self, p: Point, measure: &mut impl FnMut(&str) -> Point) -> (usize, bool) {
-        let local = rotate_point(p, self.center(measure), -self.rotation) - self.position;
-        let line_height = self.line_height(measure);
-        let extent = self.block(measure);
+        let (local, line_height, extent, inside) = self.locate(p, measure);
         let lines = self.lines(measure);
         let row = ((local.y / line_height).floor().max(0.) as usize).min(lines.len() - 1);
         let line = self.reach(&lines, row);
         let x = local.x - self.indent(&lines, row, extent.x, measure);
         let offset = line.start + nearest_offset(&self.text[line], x, measure);
+        (offset, inside)
+    }
+    /// Whether `p` lies on the field's text or its panel, as `hit` says, without looking
+    /// for the caret's place: what a pointer move asks, measuring no prefix.
+    pub fn contains(&self, p: Point, measure: &mut impl FnMut(&str) -> Point) -> bool {
+        self.locate(p, measure).3
+    }
+    /// `p` in the field's own unrotated coordinates, the line height, the block's size, and
+    /// whether `p` is on the field.
+    fn locate(
+        &self,
+        p: Point,
+        measure: &mut impl FnMut(&str) -> Point,
+    ) -> (Point, f64, Point, bool) {
+        let local = rotate_point(p, self.center(measure), -self.rotation) - self.position;
+        let line_height = self.line_height(measure);
+        let extent = self.block(measure);
         let pad = self
             .label
             .map_or(Point::default(), |_| Label::padding(self.size()));
@@ -362,7 +413,7 @@ impl TextField {
             && local.y >= -4. - pad.y
             && local.x <= extent.x.max(line_height) + 4. + pad.x
             && local.y <= extent.y.max(line_height) + 4. + pad.y;
-        (offset, inside)
+        (local, line_height, extent, inside)
     }
     /// Places the caret (Shift extends); true when the press is on the field.
     pub fn pointer_down(
@@ -426,6 +477,26 @@ impl TextField {
     /// Text, selection highlight and caret (unless blinked off), rotated like the
     /// committed text; the caret keeps its thickness at interface `scale`.
     pub fn draw<C: Canvas>(&self, canvas: &mut C, caret: bool, scale: f64) -> Result<(), C::Error> {
+        if self.preedit.is_empty() {
+            return self.draw_marked(canvas, caret, scale, None);
+        }
+        // The composition stands in for the selection, underlined, the caret after it.
+        let (a, b) = self.selection();
+        let mut composed = self.clone();
+        composed.text.replace_range(a..b, &self.preedit);
+        composed.caret = a + self.preedit.len();
+        composed.anchor = composed.caret;
+        composed.preedit.clear();
+        composed.draw_marked(canvas, caret, scale, Some(a..composed.caret))
+    }
+    /// `draw`, with the bytes of `underline` underlined.
+    fn draw_marked<C: Canvas>(
+        &self,
+        canvas: &mut C,
+        caret: bool,
+        scale: f64,
+        underline: Option<Range<usize>>,
+    ) -> Result<(), C::Error> {
         let size = self.size();
         let mut measure_error = None;
         let mut measure = |s: &str| {
@@ -442,6 +513,7 @@ impl TextField {
         // Selection rectangles and caret, computed before borrowing the canvas to draw.
         let (a, b) = self.selection();
         let mut marks = Vec::new();
+        let mut underlines = Vec::new();
         // What is drawn: each line as broken here, never broken again by the canvas.
         let mut drawn = Vec::with_capacity(lines.len());
         for (row, line) in lines.iter().enumerate() {
@@ -461,6 +533,15 @@ impl TextField {
                 // A selected line break shows as a narrow trailing mark, as on Windows.
                 let to = if b > line_end { to + size * 0.3 } else { to };
                 marks.push((from, to, top, true));
+            }
+            if let Some(marked) = &underline
+                && marked.start <= line_end
+                && marked.end >= line_start
+                && marked.start < marked.end
+            {
+                let from = x_at(marked.start.max(line_start), &mut measure);
+                let to = x_at(marked.end.min(line_end), &mut measure);
+                underlines.push((from, to, top + line_height * 0.95));
             }
             if caret && a == b && row == caret_row {
                 let place = caret::Place::of(self.caret > line_start, self.caret < line_end);
@@ -503,6 +584,10 @@ impl TextField {
                     max: min + Point { x: 1e6, y: 1e6 },
                 };
                 canvas.annotation_text(line, bounds, size, Ink::solid(ink))?;
+            }
+            for &(from, to, y) in &underlines {
+                let (a, b) = (Point { x: from, y }, Point { x: to, y });
+                canvas.line(a, b, Ink::solid(ink), caret::width(size, scale))?;
             }
             for &(x, _, top, selected) in &marks {
                 if !selected {
@@ -749,5 +834,68 @@ mod tests {
         capture.label_ink = None;
         let again = TextField::open(&capture, Point { x: 55., y: 65. });
         assert_eq!(again.ink, Some([1, 2, 3]), "an edited box keeps its own");
+    }
+
+    #[test]
+    fn a_pointer_move_asks_whether_it_is_on_the_field_without_measuring_every_prefix() {
+        let calls = |f: &TextField, contains: bool| {
+            let mut n = 0;
+            let mut counted = |s: &str| {
+                n += 1;
+                measure(s)
+            };
+            let p = Point { x: 80., y: 70. };
+            let inside = if contains {
+                f.contains(p, &mut counted)
+            } else {
+                f.hit(p, &mut counted).1
+            };
+            (inside, n)
+        };
+        let short = field("Shotoshot");
+        let long = field(&"Shotoshot ".repeat(20));
+        for f in [&short, &long] {
+            assert_eq!(calls(f, true).0, calls(f, false).0, "same answer as hit");
+        }
+        let (_, short_hit) = calls(&short, false);
+        let (_, long_hit) = calls(&long, false);
+        assert!(long_hit > short_hit + 100, "hit measures each prefix");
+        let (_, short_contains) = calls(&short, true);
+        let (_, long_contains) = calls(&long, true);
+        assert_eq!(short_contains, long_contains, "contains measures no prefix");
+        assert!(long_contains <= 6, "{long_contains} measures");
+        let outside = Point { x: 390., y: 290. };
+        assert!(!short.contains(outside, &mut measure));
+        assert!(!short.hit(outside, &mut measure).1);
+    }
+
+    #[test]
+    fn a_composition_shows_underlined_at_the_caret_and_enters_the_text_on_commit() {
+        let mut f = field("ab");
+        let underlines = |f: &TextField| {
+            let mut canvas = crate::scale_tests::Recorder {
+                size: Point { x: 400., y: 300. },
+                ops: Vec::new(),
+            };
+            f.draw(&mut canvas, false, 1.).unwrap();
+            canvas
+                .ops
+                .into_iter()
+                .filter(|op| op.name == "line" && op.lengths[1] == op.lengths[3])
+                .count()
+        };
+        assert_eq!(underlines(&f), 0);
+        f.set_preedit("にほん");
+        assert_eq!(underlines(&f), 1);
+        assert_eq!(f.text(), "ab", "a composition is not text yet");
+        assert_eq!(f.preedit(), "にほん");
+        // The input method's window goes by the caret, after the typed text.
+        let caret = f.caret_box(&mut measure);
+        assert_eq!(caret.min, Point { x: 70., y: 60. });
+        assert_eq!(caret.size().y, 20.);
+        f.set_preedit("");
+        f.insert("日本");
+        assert_eq!(f.text(), "ab日本");
+        assert_eq!(underlines(&f), 0);
     }
 }

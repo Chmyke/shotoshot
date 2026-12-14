@@ -25,11 +25,22 @@ softbuffer = { version = "0.4", default-features = false, features = ["x11", "x1
 tiny-skia.workspace = true
 # Clipboard on X11 and Wayland (wlr data-control), served by a detached helper process.
 arboard = { version = "3.6", default-features = false, features = ["image-data", "wayland-data-control"] }
+# Serves the copied image as the helper's own fast PNG under Wayland's data-control (arboard
+# encodes its own at the default compression); already in the tree through arboard.
+wl-clipboard-rs = "0.9"
 # Notification-area icon (StatusNotifierItem over D-Bus), on the same async-io stack as zbus.
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
-# Direct screenshots on X11 sessions; already in the tree through winit.
-x11rb = "0.13"
+# Direct screenshots on X11 sessions; already in the tree through winit. MIT-SHM lets the
+# server write the root window into shared memory instead of the socket.
+x11rb = { version = "0.13", features = ["shm"] }
 # Presses the button that toggles labwc's own magnifier (virtual pointer); both already in the
 # tree through winit and arboard.
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+# Logical layout of the outputs (xdg-output) for multi-monitor captures and wlroots'
+# screencopy; already in the tree with these features through winit and its toolkit.
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# A fake desktop portal on a private connection, for the tests of the portal's answers only.
+zbus = { version = "5", features = ["p2p"] }

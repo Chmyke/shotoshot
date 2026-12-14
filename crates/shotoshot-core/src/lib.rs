@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod autostart;
 mod bend;
 pub mod blur;
 pub mod board;

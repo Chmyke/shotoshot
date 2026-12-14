@@ -15,6 +15,7 @@ pub mod icon;
 mod image;
 mod interaction;
 pub mod keys;
+pub mod lens_page;
 mod magnifier;
 pub use magnifier::{
     CELLS as MAGNIFIER_CELLS, HINT_ROOM as MAGNIFIER_HINT_ROOM, HINT_SIZE as MAGNIFIER_HINT_SIZE,
@@ -42,7 +43,7 @@ pub use document::placement;
 pub use host::Host;
 pub use image::Image;
 pub use overlay::{
-    ENTRY_ERROR_SIZE, SELECTION_HINT_NOTE_SIZE, SELECTION_HINT_TITLE_SIZE, draw_notice,
+    ENTRY_ERROR_SIZE, SELECTION_HINT_NOTE_SIZE, SELECTION_HINT_TITLE_SIZE, SHADE, draw_notice,
     entry_error_size, notice_size, place_hint, selection_hint_lines_in, selection_hint_size,
     top_center,
 };

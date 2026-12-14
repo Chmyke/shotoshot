@@ -77,6 +77,9 @@ pub struct Capture {
     pub paste_count: u32,
     pub text_size: f32,
     pub live: bool,
+    /// Whether the platform offers live capture at all: without it, no Live button, and F2
+    /// does nothing (Linux, which has no live capture yet).
+    pub live_available: bool,
     /// Reopened from a saved document: its frame is the capture, never today's desktop.
     pub reopened: bool,
     pub searching: bool,
@@ -158,6 +161,7 @@ impl Capture {
             label_ink: None,
             live: false,
             reopened: false,
+            live_available: true,
             searching: false,
             image,
             editor,
@@ -289,8 +293,11 @@ impl Capture {
                     badge,
                     screen,
                     self.ui_scale(),
-                    self.board,
-                    self.label_context(),
+                    toolbar::Offer {
+                        board: self.board,
+                        label_colors: self.label_context(),
+                        live: self.live_available,
+                    },
                     self.fold(),
                 )
             })

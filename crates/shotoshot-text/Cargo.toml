@@ -12,3 +12,9 @@ workspace = true
 [[example]]
 name = "inno"
 test = true
+
+# Writes packaging/linux/texts.sh, the translated lines of the Linux desktop entries; `cargo
+# test` runs its check that the committed file is current.
+[[example]]
+name = "linux"
+test = true

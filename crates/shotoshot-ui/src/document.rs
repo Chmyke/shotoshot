@@ -532,6 +532,23 @@ mod tests {
         );
     }
     #[test]
+    fn a_platform_without_live_capture_shows_no_live_button_and_f2_does_nothing() {
+        let mut c = two_screens();
+        c.region = Some(rect(50., 5., 70., 15.));
+        let offered = c.buttons();
+        c.live_available = false;
+        let without = c.buttons();
+        assert!(offered.iter().any(|b| b.action == Action::Live));
+        assert!(without.iter().all(|b| b.action != Action::Live));
+        assert_eq!(without.len() + 1, offered.len(), "only Live is left out");
+        assert_eq!(
+            c.key(&mut FakeHost::default(), 113, none()),
+            KeyOutcome::Handled
+        );
+        // Google Lens stays: another lot brings it to Linux.
+        assert!(without.iter().any(|b| b.action == Action::GoogleSearch));
+    }
+    #[test]
     fn a_reopened_frame_goes_home_then_to_a_screen_of_its_size_then_where_it_fits() {
         let size = point(1920., 1080.);
         let left = rect(-1920., 0., 0., 1080.);

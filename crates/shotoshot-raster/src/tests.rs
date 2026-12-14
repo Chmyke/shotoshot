@@ -536,3 +536,118 @@ fn color_picker_labels_fit_with_cosmic_text() {
         overflows.join("\n")
     );
 }
+
+/// The export as it was before it drew the crop alone: the whole desktop flattened, drawn,
+/// converted, then cropped.
+fn whole_desktop_export(
+    raster: &mut Raster,
+    image: &Image,
+    background: &[shotoshot_core::Paint],
+    objects: &[Object],
+    crop: Rect,
+) -> Image {
+    let blurred = image.blurred(objects);
+    let image = &*blurred;
+    let left = crop.min.x.floor().clamp(0., image.width as f64) as u32;
+    let top = crop.min.y.floor().clamp(0., image.height as f64) as u32;
+    let right = crop.max.x.ceil().clamp(0., image.width as f64) as u32;
+    let bottom = crop.max.y.ceil().clamp(0., image.height as f64) as u32;
+    let mut target = pixmap_from_bgra(image).unwrap();
+    let whole = Rect::new(at(0., 0.), at(image.width as f64, image.height as f64)).unwrap();
+    let mut canvas = raster.canvas(&mut target);
+    for coat in background {
+        let ink = Ink::solid(coat.color);
+        canvas
+            .fill_rect_except(whole, &coat.hole_paths(objects, 0), ink)
+            .unwrap();
+    }
+    canvas.annotations(objects, None).unwrap();
+    let full = image_from_pixmap(&target, image.left, image.top);
+    let (width, height) = (right - left, bottom - top);
+    let mut output = Image::solid(width, height, [0, 0, 0, 255]);
+    for row in 0..height {
+        let from = (((top + row) * image.width + left) * 4) as usize;
+        let to = (row * width * 4) as usize;
+        output.pixels[to..to + (width * 4) as usize]
+            .copy_from_slice(&full.pixels[from..from + (width * 4) as usize]);
+    }
+    output
+}
+
+#[test]
+fn the_crop_alone_exports_what_the_whole_desktop_cropped_did() {
+    use shotoshot_core::{Modifiers, TextSpec, Tool};
+    let (w, h) = (400u32, 200u32);
+    let mut image = Image::solid(w, h, [0, 0, 0, 255]);
+    for (i, p) in image.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        *p = [(x * 3 + y) as u8, (y * 7) as u8, (x ^ (y * 2)) as u8, 255];
+    }
+    let mut e = filled_scene();
+    e.style.color = BLUE;
+    e.fill_at(at(5., 5.), false);
+    for (tool, from, to) in [
+        (Tool::Blur, at(150., 20.), at(250., 90.)),
+        (Tool::Blur, at(330., 150.), at(395., 195.)),
+        (Tool::Arrow, at(20., 180.), at(380., 30.)),
+        (Tool::Pen, at(60., 150.), at(240., 170.)),
+        (Tool::Highlight, at(100., 60.), at(300., 140.)),
+    ] {
+        e.tool = tool;
+        e.begin(from, Modifiers::default());
+        e.update(to);
+        e.finish();
+    }
+    let spec = TextSpec::measured(at(150., 32.)).size(24.);
+    e.add_text(at(120., 120.), "Shotoshot crop".into(), spec);
+    e.add_text(
+        at(210., 60.),
+        "Turned".into(),
+        TextSpec::measured(at(80., 30.)).size(20.),
+    );
+    let mut objects = e.objects().to_vec();
+    let count = objects.len();
+    // The last text and the first rectangle turned.
+    objects[count - 1].rotation = 0.6;
+    objects[0].rotation = 2.2;
+    let mut raster = Raster::new();
+    for (min, max) in [
+        (at(0., 0.), at(400., 200.)),
+        (at(100., 50.), at(300., 150.)),
+        (at(37.5, 12.25), at(311.4, 187.9)),
+        (at(200., 0.), at(400., 120.)),
+        (at(331., 151.), at(390., 199.)),
+        (at(-30., -10.), at(90., 70.)),
+    ] {
+        let crop = Rect::new(min, max).unwrap();
+        let old = whole_desktop_export(&mut raster, &image, e.background(), &objects, crop);
+        let new = raster
+            .export(&image, e.background(), &objects, crop)
+            .unwrap();
+        assert_eq!((new.width, new.height), (old.width, old.height), "{crop:?}");
+        let differing = new
+            .pixels
+            .iter()
+            .zip(&old.pixels)
+            .filter(|(a, b)| a != b)
+            .count();
+        let worst = new
+            .pixels
+            .iter()
+            .zip(&old.pixels)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        // tiny-skia clips paths at the target's edge and places rotated glyphs in f32, both
+        // relative to the target: a few edge pixels of what crosses the crop's border, or
+        // turns, may round otherwise. Anything more is a real difference.
+        if crop.size() == at(400., 200.) {
+            assert_eq!(differing, 0, "{crop:?}");
+        }
+        assert!(
+            differing * 2000 <= new.pixels.len(),
+            "{crop:?}: {differing} bytes differ"
+        );
+        assert!(worst <= 16, "{crop:?}: a byte differs by {worst}");
+    }
+}

@@ -194,6 +194,7 @@ notice.preferences = Settings saved.
 notice.saved_editable = Editable image saved, screen included.
 notice.color_copied = Color code copied.
 notice.instant_saved = Screenshot saved to the Desktop: {name}
+notice.saved_in = Image saved in {folder}: {name}
 notice.ready = Shotoshot is running: {shortcut} takes a screenshot. Its menu is by the clock.
 notice.shape_armed = Draw it with the mouse. Esc to cancel.
 notice.instant_unavailable = Instant screenshot shortcut unavailable. Change it in Shotoshot settings.
@@ -215,6 +216,8 @@ error.stopped = Unexpected internal failure. Shotoshot has stopped.
 error.already_running = Shotoshot is already running. Use its notification-area icon.
 error.editor_start = The editor could not start. Please try another capture.
 error.screenshot_refused = The desktop refused the screenshot.
+error.screenshot_no_answer = The desktop did not answer the screenshot request.
+error.screenshot_not_taken = The desktop could not take the screenshot.
 error.capture_shortcut_in_use = The capture shortcut is already in use. Choose another combination.
 error.shortcut_in_use = Shortcut {shortcut} is already in use. No additional feature was enabled.
 error.presentation_busy = Finish the current capture before changing presentation settings.
@@ -276,6 +279,10 @@ keycap.delete = Del
 installer.language.title = Shotoshot language
 installer.language.description = You can change it later in the Shotoshot settings.
 installer.shoto_file = Shotoshot editable image
+# The Linux desktop entries and .shoto file type (packaging/linux/texts.sh, written by
+# `cargo run -p shotoshot-text --example linux`): one line each.
+linux.entry_comment = Capture, annotate and share a screen area
+linux.open_comment = Edit a Shotoshot editable image
 
 # Pointer effects page of the Settings window: card titles and labels at 13 px, values and
 # summaries at 12 px. The window grows with the longest text of the language
@@ -346,6 +353,8 @@ settings.edit_press = Press the new shortcut
 settings.edit_more = Add a letter or a key
 settings.edit_saved = Saved, before: {keys}
 settings.start_with_windows_note = Ready to capture as soon as you sign in.
+# Linux: the XDG autostart entry, the row of "Start with Windows" there.
+settings.start_at_login = Start at login
 settings.live_capture_note = The capture keeps updating until you copy or save it.
 settings.mini_toolbar = Mini toolbar
 settings.mini_toolbar_note = Captures show only the pen, copy and save. ⋯ shows the rest.

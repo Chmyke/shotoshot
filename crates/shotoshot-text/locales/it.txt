@@ -165,6 +165,7 @@ notice.preferences = Impostazioni salvate.
 notice.saved_editable = Immagine modificabile salvata, schermo incluso.
 notice.color_copied = Codice colore copiato.
 notice.instant_saved = Schermata salvata sul Desktop: {name}
+notice.saved_in = Immagine salvata in {folder}: {name}
 notice.ready = Shotoshot è attivo: {shortcut} acquisisce una schermata. Il menu è vicino all'orologio.
 notice.shape_armed = Disegnala con il mouse. Esc per annullare.
 notice.instant_unavailable = Scorciatoia della schermata istantanea non disponibile. Cambiala nelle impostazioni di Shotoshot.
@@ -183,6 +184,8 @@ error.stopped = Errore interno imprevisto. Shotoshot si è arrestato.
 error.already_running = Shotoshot è già in esecuzione. Usa la sua icona nell’area di notifica.
 error.editor_start = Impossibile avviare l’editor. Prova un’altra acquisizione.
 error.screenshot_refused = Il desktop ha rifiutato la schermata.
+error.screenshot_no_answer = Il desktop non ha risposto alla richiesta di schermata.
+error.screenshot_not_taken = Il desktop non è riuscito a fare la schermata.
 error.capture_shortcut_in_use = La scorciatoia di acquisizione è già in uso. Scegli un’altra combinazione.
 error.shortcut_in_use = La scorciatoia {shortcut} è già in uso. Non è stata attivata nessuna funzione aggiuntiva.
 error.presentation_busy = Termina l’acquisizione in corso prima di modificare le impostazioni della presentazione.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Lingua di Shotoshot
 installer.language.description = Potrai cambiarla in seguito nelle impostazioni di Shotoshot.
 installer.shoto_file = Immagine Shotoshot modificabile
+linux.entry_comment = Acquisisci, annota e condividi un'area dello schermo
+linux.open_comment = Modifica un'immagine Shotoshot modificabile
 
 # Pointer effects
 pointer.section_halo = Alone
@@ -301,6 +306,7 @@ settings.edit_press = Premi la nuova scorciatoia
 settings.edit_more = Aggiungi una lettera o un tasto
 settings.edit_saved = Salvato, prima: {keys}
 settings.start_with_windows_note = Pronto a catturare appena accedi.
+settings.start_at_login = Avvia all’accesso
 settings.live_capture_note = L'acquisizione si aggiorna finché non la copi o la salvi.
 settings.mini_toolbar = Mini barra degli strumenti
 settings.mini_toolbar_note = Le catture mostrano solo la penna, copia e salva. ⋯ mostra il resto.

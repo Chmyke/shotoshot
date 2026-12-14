@@ -1,19 +1,31 @@
 //! ROLE: Linux resident: notification-area icon and its menu. Each capture runs in its own
 //! short-lived process (`--capture`, `--instant`), so the resident stays small at rest.
-//! INVARIANTS: One resident per user session (lock in XDG_RUNTIME_DIR).
+//! INVARIANTS: One resident per user session (lock in the runtime folder, `runtime`). A
+//! capture that cannot start is reported, never the end of the resident.
+use crate::runtime;
 use crate::update::Checked;
 use shotoshot_core::update::Outcome;
-use shotoshot_text::{Key, Language, LanguageChoice, Text, language, tr_in};
+use shotoshot_text::{Key, Language, LanguageChoice, Text, language, tr, tr_in};
 use shotoshot_ui::settings_panel::{UpdateState, running_version};
 use std::{
     error::Error,
+    fs::File,
+    io::{Read, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    path::Path,
     process::Command,
     sync::mpsc::{Sender, channel},
+    time::{Duration, Instant},
 };
+
+/// How long `--quit` waits for the resident to be gone.
+const QUIT_WAIT: Duration = Duration::from_secs(5);
 
 enum Request {
     Capture,
     Instant,
+    /// The capture key window (`--setup`), to change the key.
+    Setup,
     Language(LanguageChoice),
     Magnifier,
     /// The menu's "Check for updates": the one request to the site, on this click only.
@@ -21,6 +33,10 @@ enum Request {
     /// What that request found, from its thread.
     Checked(Checked),
     OpenDownloadPage,
+    /// The Settings window, in its own process.
+    Settings,
+    /// That window closed: the language it may have chosen is the menu's too.
+    SettingsClosed,
     Quit,
 }
 
@@ -47,6 +63,12 @@ impl ksni::Tray for Tray {
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         self.icons.clone()
     }
+    fn tool_tip(&self) -> ksni::ToolTip {
+        ksni::ToolTip {
+            title: tr(Key::TrayTooltip).into(),
+            ..Default::default()
+        }
+    }
     fn activate(&mut self, _: i32, _: i32) {
         self.send(Request::Capture);
     }
@@ -61,9 +83,10 @@ fn label(text: &str) -> String {
 }
 
 /// The menu in `language`, that language marked in the language submenu, and the magnifier's
-/// line when `magnifier` says whether it is on. Linux has no Settings window: the language
-/// stays here, without a "system language" row (Mickael, 2026-11-12), and so does "Check for
-/// updates", whose line becomes "Download version X" once a newer one was found (2026-11-13).
+/// line when `magnifier` says whether it is on. The language stays here as well as in Settings,
+/// without a "system language" row (Mickael, 2026-11-12), and so does "Check for updates",
+/// whose line becomes "Download version X" once a newer one was found (2026-11-13). Settings
+/// sits right above Quit, as on Windows.
 fn menu_in(
     language: Language,
     magnifier: Option<bool>,
@@ -94,9 +117,16 @@ fn menu_in(
             })
             .collect(),
     };
+    // Under the instant screenshot, greyed, what it does: the note of the Windows menu.
+    let note = ksni::menu::StandardItem {
+        label: label(tr_in(language, Key::MenuInstantScreenshotNote)),
+        enabled: false,
+        ..Default::default()
+    };
     let mut menu = vec![
         item(Key::MenuCapture, || Request::Capture),
         item(Key::MenuInstantScreenshot, || Request::Instant),
+        note.into(),
     ];
     if let Some(checked) = magnifier {
         menu.push(
@@ -111,6 +141,7 @@ fn menu_in(
     }
     menu.extend([
         ksni::MenuItem::Separator,
+        item(Key::SetupTitleCapture, || Request::Setup),
         ksni::menu::SubMenu {
             label: label(&shotoshot_text::language_menu_label_in(language)),
             // The globe of the Windows menu, from the icon theme of the desktop.
@@ -121,6 +152,7 @@ fn menu_in(
         .into(),
         update_item(language, update),
         ksni::MenuItem::Separator,
+        item(Key::SettingsTitle, || Request::Settings),
         item(Key::MenuQuit, || Request::Quit),
     ]);
     menu
@@ -252,17 +284,29 @@ fn icons() -> Vec<ksni::Icon> {
     .collect()
 }
 
-/// Returns false when another resident already runs in this session.
+/// Starts this program with `argument` in its own process, read again now (an update may have
+/// replaced it), and reaps it without blocking the menu. A failure is reported.
+fn start(argument: &str) {
+    let started = crate::program::path().and_then(|exe| Command::new(exe).arg(argument).spawn());
+    match started {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(error) => {
+            let message = Text::with(Key::ErrorUnexpected, &[("detail", &error.to_string())]);
+            crate::notice::report(&format!("Shotoshot: {message}"));
+        }
+    }
+}
+
 /// The first start after an install asks for the capture key in its window, or, on a desktop
 /// Shotoshot cannot set, says which command to bind; then the question is never asked again.
-fn first_run(exe: &std::path::Path) {
+fn first_run() {
     if !crate::desktop_shortcut::needs_setup() {
         return;
     }
     if crate::desktop_shortcut::desktop().is_some() {
-        if let Ok(mut child) = Command::new(exe).arg(crate::shortcut_setup::ARG).spawn() {
-            std::thread::spawn(move || child.wait());
-        }
+        start(crate::shortcut_setup::ARG);
         return;
     }
     if let Ok(command) = crate::desktop_shortcut::command() {
@@ -273,9 +317,70 @@ fn first_run(exe: &std::path::Path) {
     }
 }
 
+/// Turns what `--quit` writes on the socket into a Quit request; anything else is ignored.
+/// Only this user can connect: the runtime folder is private.
+fn listen(socket: &Path, requests: Sender<Request>) {
+    // The lock is held: a socket left there belongs to a resident that is gone.
+    let _ = std::fs::remove_file(socket);
+    let listener = match UnixListener::bind(socket) {
+        Ok(listener) => listener,
+        Err(error) => {
+            // The resident still works; only --quit falls back to the installer's signal.
+            eprintln!(
+                "Shotoshot: {} cannot be listened on: {error}",
+                socket.display()
+            );
+            return;
+        }
+    };
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            // A client that says nothing does not hold up the next one.
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+            let mut said = [0; runtime::QUIT.len()];
+            if stream.read_exact(&mut said).is_ok() && said == runtime::QUIT {
+                let _ = requests.send(Request::Quit);
+            }
+        }
+    });
+}
+
+/// `--quit`: asks this user's resident to quit, as its menu's Quit does, and returns once it is
+/// gone. Without a resident there is nothing to do; one that does not answer (an older version)
+/// is a failure.
+pub fn quit() -> Result<(), Box<dyn Error>> {
+    let folder = runtime::folder()?;
+    let lock = match File::open(folder.join(runtime::LOCK)) {
+        Ok(lock) => lock,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    // A resident that has just started may not listen yet: asked again until it does.
+    let deadline = Instant::now() + QUIT_WAIT;
+    let mut asked = false;
+    while lock.try_lock().is_err() {
+        if !asked {
+            asked = UnixStream::connect(folder.join(runtime::SOCKET))
+                .and_then(|mut stream| stream.write_all(runtime::QUIT))
+                .is_ok();
+        }
+        if Instant::now() >= deadline {
+            return Err(if asked {
+                "the running Shotoshot did not quit"
+            } else {
+                "the running Shotoshot does not answer"
+            }
+            .into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+/// Returns false when another resident already runs in this session.
 pub fn run() -> Result<bool, Box<dyn Error>> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
-    let lock = std::fs::File::create(std::path::Path::new(&runtime).join("shotoshot.lock"))?;
+    let folder = runtime::folder()?;
+    let lock = File::create(folder.join(runtime::LOCK))?;
     if lock.try_lock().is_err() {
         return Ok(false);
     }
@@ -287,6 +392,8 @@ pub fn run() -> Result<bool, Box<dyn Error>> {
     let (requests, received) = channel();
     // The update check answers through the same channel, from its own thread.
     let replies = requests.clone();
+    let socket = folder.join(runtime::SOCKET);
+    listen(&socket, requests.clone());
     // Blocks left by a resident that did not quit (a crash, a logout): the magnifier starts off.
     let labwc = crate::magnifier::available();
     if labwc {
@@ -303,12 +410,12 @@ pub fn run() -> Result<bool, Box<dyn Error>> {
     // the resident keeps running without its icon, so the capture shortcut still works, and the
     // icon appears as soon as a watcher does (issue #7).
     let handle = tray.assume_sni_available(true).spawn()?;
-    let exe = std::env::current_exe()?;
-    first_run(&exe);
+    first_run();
     for request in received {
         let argument = match request {
             Request::Capture => "--capture",
             Request::Instant => "--instant",
+            Request::Setup => crate::shortcut_setup::ARG,
             Request::Language(choice) => {
                 choose_language(&handle, choice);
                 continue;
@@ -342,15 +449,40 @@ pub fn run() -> Result<bool, Box<dyn Error>> {
                 open_download_page();
                 continue;
             }
+            Request::Settings => {
+                let replies = replies.clone();
+                let started = crate::program::path()
+                    .and_then(|exe| Command::new(exe).arg(crate::settings_window::ARG).spawn());
+                match started {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                            let _ = replies.send(Request::SettingsClosed);
+                        });
+                    }
+                    Err(error) => {
+                        let detail = error.to_string();
+                        let message = Text::with(Key::ErrorUnexpected, &[("detail", &detail)]);
+                        crate::notice::report(&format!("Shotoshot: {message}"));
+                    }
+                }
+                continue;
+            }
+            Request::SettingsClosed => {
+                if let Ok(settings) = crate::settings::load() {
+                    crate::language::apply(&settings);
+                    handle.update(|_| {});
+                }
+                continue;
+            }
             Request::Quit => break,
         };
-        // Reap finished captures without blocking the menu.
-        let mut child = Command::new(&exe).arg(argument).spawn()?;
-        std::thread::spawn(move || child.wait());
+        start(argument);
     }
     if handle.update(|tray| tray.magnifier) == Some(Some(true)) {
         let _ = crate::magnifier::switch_off();
     }
+    let _ = std::fs::remove_file(&socket);
     drop(lock);
     Ok(true)
 }
@@ -392,20 +524,39 @@ mod tests {
             [
                 "Capture",
                 "Instant screenshot",
+                "Whole screen, saved to the Desktop",
+                "Capture shortcut",
                 "Language",
                 "Check for updates",
+                "Settings",
                 "Quit Shotoshot"
             ]
         );
         let french = labels(&menu_in(Language::Fr, None, idle));
-        assert_eq!(french[4], "Quitter Shotoshot");
-        assert_eq!(french[3], "Rechercher des mises à jour");
-        assert_eq!(french[2], "Langue · Language");
+        assert_eq!(french[7], "Quitter Shotoshot");
+        assert_eq!(french[6], "Paramètres");
+        assert_eq!(french[5], "Rechercher des mises à jour");
+        assert_eq!(french[4], "Langue · Language");
         for language in Language::ALL.into_iter().skip(1) {
             let translated = labels(&menu_in(language, None, idle));
-            assert_ne!(translated[4], english[4], "{}", language.tag());
-            assert!(translated[2].ends_with(" · Language"), "{}", language.tag());
+            assert_ne!(translated[7], english[7], "{}", language.tag());
+            assert!(translated[4].ends_with(" · Language"), "{}", language.tag());
         }
+    }
+
+    /// The note under the instant screenshot is greyed text, not a command.
+    #[test]
+    fn the_instant_note_is_greyed_and_the_shortcut_line_opens_the_window() {
+        let menu = menu_in(Language::En, None, UpdateState::Idle);
+        let ksni::MenuItem::Standard(note) = &menu[2] else {
+            panic!("a note under the instant screenshot");
+        };
+        assert!(!note.enabled);
+        let shortcut = menu.iter().find_map(|item| match item {
+            ksni::MenuItem::Standard(item) if item.label == "Capture shortcut" => Some(item),
+            _ => None,
+        });
+        assert!(shortcut.is_some_and(|item| item.enabled));
     }
 
     #[test]
@@ -423,7 +574,7 @@ mod tests {
         let off = menu_in(Language::Fr, Some(false), idle);
         assert_eq!(checked(&off).map(|(_, c)| c), Some(false));
         // Right under the captures, as the switch of the Windows menu sits among its effects.
-        assert!(matches!(off[2], ksni::MenuItem::Checkmark(_)));
+        assert!(matches!(off[3], ksni::MenuItem::Checkmark(_)));
     }
 
     #[test]
@@ -445,9 +596,14 @@ mod tests {
                 .into_iter()
                 .find_map(|item| match item {
                     ksni::MenuItem::Standard(item)
-                        if item.label != "Capture"
-                            && item.label != "Instant screenshot"
-                            && item.label != "Quit Shotoshot" =>
+                        if ![
+                            "Capture",
+                            "Instant screenshot",
+                            "Whole screen, saved to the Desktop",
+                            "Capture shortcut",
+                            "Quit Shotoshot",
+                        ]
+                        .contains(&item.label.as_str()) =>
                     {
                         Some((item.label, item.enabled))
                     }

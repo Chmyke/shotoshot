@@ -1,6 +1,8 @@
 //! ROLE: winit key events to the canonical virtual-key codes used by `shotoshot-ui`.
 //! INVARIANTS: Letters follow the active layout (AZERTY "A" is VK_A), digits follow the
-//! physical top row (AZERTY "&/1" is VK_1), as Windows virtual keys do.
+//! physical top row (AZERTY "&/1" is VK_1), as Windows virtual keys do. A layout whose
+//! letters are not Latin (Cyrillic, Greek, Hebrew, Arabic) gives the letter of the physical
+//! key, as Windows does there, so Ctrl+C and the tool letters still work.
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 pub fn virtual_key(logical: &Key, physical: PhysicalKey) -> Option<u32> {
@@ -12,8 +14,17 @@ pub fn virtual_key(logical: &Key, physical: PhysicalKey) -> Option<u32> {
     match logical {
         Key::Character(s) => {
             let mut chars = s.chars();
-            let c = chars.next()?.to_ascii_uppercase();
-            (chars.next().is_none() && c.is_ascii_uppercase()).then_some(c as u32)
+            let c = chars.next()?;
+            let single = chars.next().is_none();
+            let latin = c.to_ascii_uppercase();
+            if single && latin.is_ascii_uppercase() {
+                Some(latin as u32)
+            } else if single && c.is_alphabetic() && !c.is_ascii() {
+                // Never for punctuation: AZERTY "," lies on the QWERTY "M" key.
+                letter(physical)
+            } else {
+                None
+            }
         }
         Key::Named(named) => Some(match named {
             NamedKey::Backspace => 8,
@@ -97,6 +108,43 @@ pub fn shortcut_key(logical: &Key, physical: PhysicalKey) -> Option<u32> {
     virtual_key(logical, physical)
 }
 
+/// The Latin letter printed on a QWERTY keyboard at `physical`, as a virtual key.
+fn letter(physical: PhysicalKey) -> Option<u32> {
+    const LETTERS: [KeyCode; 26] = [
+        KeyCode::KeyA,
+        KeyCode::KeyB,
+        KeyCode::KeyC,
+        KeyCode::KeyD,
+        KeyCode::KeyE,
+        KeyCode::KeyF,
+        KeyCode::KeyG,
+        KeyCode::KeyH,
+        KeyCode::KeyI,
+        KeyCode::KeyJ,
+        KeyCode::KeyK,
+        KeyCode::KeyL,
+        KeyCode::KeyM,
+        KeyCode::KeyN,
+        KeyCode::KeyO,
+        KeyCode::KeyP,
+        KeyCode::KeyQ,
+        KeyCode::KeyR,
+        KeyCode::KeyS,
+        KeyCode::KeyT,
+        KeyCode::KeyU,
+        KeyCode::KeyV,
+        KeyCode::KeyW,
+        KeyCode::KeyX,
+        KeyCode::KeyY,
+        KeyCode::KeyZ,
+    ];
+    let PhysicalKey::Code(code) = physical else {
+        return None;
+    };
+    let n = LETTERS.iter().position(|l| *l == code)?;
+    Some(u32::from(b'A') + n as u32)
+}
+
 fn digit(code: KeyCode) -> Option<u32> {
     Some(match code {
         KeyCode::Digit0 => 0,
@@ -150,6 +198,35 @@ mod tests {
                 PhysicalKey::Code(KeyCode::PageDown)
             ),
             Some(34)
+        );
+    }
+    #[test]
+    fn non_latin_letters_take_the_letter_of_their_physical_key() {
+        // Russian ЙЦУКЕН: "с" on QWERTY "C" (Ctrl+C), "ы" on "S", "я" on "Z".
+        assert_eq!(character("с", KeyCode::KeyC), Some(67));
+        assert_eq!(character("ы", KeyCode::KeyS), Some(83));
+        assert_eq!(character("Я", KeyCode::KeyZ), Some(90));
+        // Greek, Hebrew, Arabic, Ukrainian.
+        assert_eq!(character("ψ", KeyCode::KeyC), Some(67));
+        assert_eq!(character("ב", KeyCode::KeyC), Some(67));
+        assert_eq!(character("ؤ", KeyCode::KeyC), Some(67));
+        assert_eq!(character("і", KeyCode::KeyS), Some(83));
+        // A non-Latin letter off the letter keys, and punctuation anywhere, stay unmapped:
+        // AZERTY "," is on the QWERTY "M" key, Russian "ж" on ";".
+        assert_eq!(character("ж", KeyCode::Semicolon), None);
+        assert_eq!(character(",", KeyCode::KeyM), None);
+        assert_eq!(character("ù", KeyCode::Quote), None);
+        // Latin layouts keep their own letters first: AZERTY "a" on QWERTY "Q", Dvorak "j"
+        // on QWERTY "C".
+        assert_eq!(character("a", KeyCode::KeyQ), Some(65));
+        assert_eq!(character("j", KeyCode::KeyC), Some(74));
+        // The shortcut window records the same letters.
+        assert_eq!(
+            shortcut_key(
+                &Key::Character(SmolStr::new("с")),
+                PhysicalKey::Code(KeyCode::KeyC)
+            ),
+            Some(67)
         );
     }
     #[test]

@@ -1,6 +1,10 @@
 //! ROLE: Finds the part of a whole-desktop screenshot that one monitor shows, so the
 //! full-screen editor displays its own monitor at 1:1 instead of the squeezed desktop, and
 //! the monitor that shows a reopened frame the same way.
+//! INVARIANTS: Under Wayland the compositor's logical layout (xdg-output) places a monitor in
+//! the screenshot, which is that layout times one scale; winit's positions and mode sizes only
+//! match it with one integer scale and no rotation, and stay the fallback.
+use crate::screencopy::{self, Output};
 use shotoshot_core::{Point, Rect};
 use shotoshot_ui::{Image, placement};
 
@@ -11,6 +15,71 @@ pub struct Area {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+}
+
+/// Where a monitor sits in a screenshot of the whole desktop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crop {
+    pub area: Area,
+    /// Screenshot pixels per logical pixel, the interface scale of the cropped image, when
+    /// the compositor's layout placed it; None when winit's monitor sizes did, at 1:1.
+    pub scale: Option<f64>,
+}
+
+/// The monitor `target`, named `name`, inside a screenshot of all `monitors` (winit's
+/// numbers); None to keep the whole image (one monitor, or no layout that matches).
+pub fn locate(
+    screenshot: (u32, u32),
+    monitors: &[Area],
+    target: Area,
+    name: Option<String>,
+) -> Option<Crop> {
+    if monitors.len() < 2 {
+        return None;
+    }
+    name.and_then(|name| crop_logical(screenshot, &screencopy::logical_outputs()?, &name))
+        .or_else(|| crop_for(screenshot, monitors, target).map(|area| Crop { area, scale: None }))
+}
+
+/// The output `name` inside a screenshot of `outputs` laid out in logical pixels, the whole
+/// layout scaled by one factor to the screenshot (grim, GNOME, KDE); None when the
+/// screenshot does not have the layout's proportions, or the output is unknown.
+pub fn crop_logical(screenshot: (u32, u32), outputs: &[Output], name: &str) -> Option<Crop> {
+    if outputs.len() < 2 {
+        return None;
+    }
+    let target = outputs
+        .iter()
+        .find(|o| o.name.as_deref() == Some(name))?
+        .logical;
+    let left = outputs.iter().map(|o| o.logical.x).min()?;
+    let top = outputs.iter().map(|o| o.logical.y).min()?;
+    let right = outputs
+        .iter()
+        .map(|o| o.logical.x + o.logical.width as i32)
+        .max()?;
+    let bottom = outputs
+        .iter()
+        .map(|o| o.logical.y + o.logical.height as i32)
+        .max()?;
+    let scale = screenshot.0 as f64 / (right - left) as f64;
+    // One pixel of rounding per logical pixel scaled, at most.
+    if ((bottom - top) as f64 * scale - screenshot.1 as f64).abs() > scale.max(1.) {
+        return None;
+    }
+    let at = |v: i32| (v as f64 * scale).round() as i64;
+    let (x, y) = (at(target.x - left), at(target.y - top));
+    let width = at(target.width as i32).min(screenshot.0 as i64 - x);
+    let height = at(target.height as i32).min(screenshot.1 as i64 - y);
+    Some(Crop {
+        area: Area {
+            x: x as i32,
+            y: y as i32,
+            width: u32::try_from(width).ok().filter(|w| *w > 0)?,
+            height: u32::try_from(height).ok().filter(|h| *h > 0)?,
+        },
+        scale: Some(scale),
+    })
 }
 
 /// `target`'s rectangle inside a screenshot of all `monitors`, or None to keep the whole
@@ -118,6 +187,84 @@ mod tests {
         let mixed = [area(0, 0, 3840, 2160), area(3840, 0, 1920, 1080)];
         assert_eq!(crop_for((4800, 1080), &mixed, mixed[1]), None);
     }
+    fn output(name: &str, x: i32, y: i32, width: u32, height: u32) -> Output {
+        Output {
+            name: Some(name.into()),
+            logical: area(x, y, width, height),
+        }
+    }
+    fn logical(screenshot: (u32, u32), outputs: &[Output], name: &str) -> Option<(Area, f64)> {
+        crop_logical(screenshot, outputs, name).map(|c| (c.area, c.scale.unwrap()))
+    }
+
+    #[test]
+    fn two_monitors_at_one_and_a_half_are_cut_at_their_logical_place() {
+        // 2560x1440 panels at 1.5: winit says 2x positions and 2560 sizes, which do not add
+        // up to the screenshot; the logical layout does.
+        let outputs = [
+            output("DP-1", 0, 0, 1707, 960),
+            output("DP-2", 1707, 0, 1707, 960),
+        ];
+        let (crop, scale) = logical((5120, 1440), &outputs, "DP-2").unwrap();
+        assert!((scale - 5120. / 3414.).abs() < 1e-9);
+        assert_eq!(crop, area(2560, 0, 2560, 1440));
+        assert_eq!(
+            logical((5120, 1440), &outputs, "DP-1").unwrap().0,
+            area(0, 0, 2560, 1440)
+        );
+        // winit's numbers for the same desktop: no match, the old fallback keeps it whole.
+        let winit = [area(0, 0, 2560, 1440), area(3414, 0, 2560, 1440)];
+        assert_eq!(crop_for((5120, 1440), &winit, winit[1]), None);
+    }
+
+    #[test]
+    fn a_portrait_monitor_is_cut_upright() {
+        let outputs = [
+            output("HDMI-A-1", 0, 400, 1920, 1080),
+            output("DP-1", 1920, 0, 1080, 1920),
+        ];
+        assert_eq!(
+            logical((3000, 1920), &outputs, "DP-1"),
+            Some((area(1920, 0, 1080, 1920), 1.))
+        );
+        assert_eq!(
+            logical((3000, 1920), &outputs, "HDMI-A-1"),
+            Some((area(0, 400, 1920, 1080), 1.))
+        );
+    }
+
+    #[test]
+    fn mixed_scales_follow_the_screenshot_scale() {
+        // A 2x laptop and a 1x screen, captured at 2x (grim, GNOME) or at 1x.
+        let outputs = [
+            output("eDP-1", 0, 0, 1280, 800),
+            output("HDMI-A-1", 1280, 0, 1920, 1080),
+        ];
+        assert_eq!(
+            logical((6400, 2160), &outputs, "HDMI-A-1"),
+            Some((area(2560, 0, 3840, 2160), 2.))
+        );
+        assert_eq!(
+            logical((6400, 2160), &outputs, "eDP-1"),
+            Some((area(0, 0, 2560, 1600), 2.))
+        );
+        assert_eq!(
+            logical((3200, 1080), &outputs, "HDMI-A-1"),
+            Some((area(1280, 0, 1920, 1080), 1.))
+        );
+    }
+
+    #[test]
+    fn a_screenshot_of_other_proportions_or_an_unknown_monitor_keeps_the_whole_image() {
+        let outputs = [
+            output("A", 0, 0, 1920, 1080),
+            output("B", 1920, 0, 1920, 1080),
+        ];
+        assert_eq!(logical((3840, 1200), &outputs, "B"), None);
+        assert_eq!(logical((3840, 1080), &outputs, "C"), None);
+        assert_eq!(logical((1920, 1080), &outputs[..1], "A"), None);
+    }
+
     #[test]
     fn crop_copies_rows_and_keeps_desktop_origin() {
         let mut image = Image::solid(4, 3, [0, 0, 0, 255]);

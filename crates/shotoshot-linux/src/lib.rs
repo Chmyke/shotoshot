@@ -8,13 +8,20 @@ mod failure;
 mod files;
 mod keymap;
 mod language;
+mod lens;
 mod magnifier;
 mod monitors;
 mod notice;
 mod png_io;
 mod portal;
+mod program;
 mod resident;
+mod runtime;
+mod save_as;
+mod screencopy;
 mod settings;
+mod settings_window;
+mod shm_file;
 mod shortcut_setup;
 mod timing;
 mod update;
@@ -45,11 +52,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 fn unattended(args: &[String]) -> bool {
     args.iter().any(|a| {
         a == clipboard::SERVE
+            || a == shotoshot_ui::lens_page::FORGET_PAGE
             || a == notice::ARG
             || a == notice::CONFIRMATION
+            || a == QUIT
             || a.starts_with("--linux-")
     })
 }
+
+/// `shotoshot --quit` stops the resident of this user (installer, launcher action). Silent: the
+/// installer reads its status, and nothing running is not a failure.
+const QUIT: &str = "--quit";
 
 fn dispatch(args: &[String]) -> Result<(), Box<dyn Error>> {
     // Whatever fails from here on is said in the stored language (the session's when the
@@ -59,6 +72,16 @@ fn dispatch(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if args.iter().any(|a| a == clipboard::SERVE) {
         return clipboard::serve();
+    }
+    if let Some(i) = args
+        .iter()
+        .position(|a| a == shotoshot_ui::lens_page::FORGET_PAGE)
+    {
+        let page = args.get(i + 1).ok_or("no Google Lens page to forget")?;
+        return lens::forget_later(std::path::Path::new(page));
+    }
+    if args.iter().any(|a| a == QUIT) {
+        return resident::quit();
     }
     for (kind, duration) in [
         (notice::ARG, notice::DURATION),
@@ -79,9 +102,9 @@ fn dispatch(args: &[String]) -> Result<(), Box<dyn Error>> {
         return diagnostic(&out);
     }
     if args.iter().any(|a| a == "--linux-x11-probe") {
-        // Diagnostic of the X11 path only: size, not content.
-        let image = x11::screenshot()?;
-        println!("x11: {}x{}", image.width, image.height);
+        // Diagnostic of the X11 path only: size and transfer, not content.
+        let (image, transfer) = x11::screenshot_by()?;
+        println!("x11: {}x{} ({transfer})", image.width, image.height);
         return Ok(());
     }
     if args.iter().any(|a| a == "--linux-magnifier-probe") {
@@ -117,6 +140,17 @@ fn dispatch(args: &[String]) -> Result<(), Box<dyn Error>> {
     if args.iter().any(|a| a == "--instant") {
         return instant();
     }
+    if args.iter().any(|a| a == settings_window::ARG) {
+        return settings_window::run(None);
+    }
+    if let Some(i) = args.iter().position(|a| a == settings_window::PROBE) {
+        // Diagnostic: the window in a throwaway configuration changes two rows itself.
+        let out = args
+            .get(i + 1)
+            .map(PathBuf::from)
+            .ok_or("--linux-settings-probe needs an output folder")?;
+        return settings_window::run(Some(out));
+    }
     settings::migrate_former_name();
     // A first argument that is not a switch is a document: what the desktop passes when a
     // `.shoto` file is opened. It is edited in this process, resident or not.
@@ -137,11 +171,16 @@ fn dispatch(args: &[String]) -> Result<(), Box<dyn Error>> {
     editor::run(capture()?, fonts, None)
 }
 
-/// Saves the whole desktop as the next "NNN.png" on the Desktop, without editing.
+/// Saves the whole desktop as the next "NNN.png" on the Desktop, without editing, and says
+/// so with the file's name, as Windows does (blind test of 2026-11-05: "did it work?").
 fn instant() -> Result<(), Box<dyn Error>> {
     let image = capture()?;
     let folder = editor::user_dir("XDG_DESKTOP_DIR", "Desktop");
-    files::save_numbered(&png_io::encode(&image)?, &folder, false)?;
+    let path = files::save_numbered(&png_io::encode(&image)?, &folder, false)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let saved =
+        shotoshot_text::Text::with(shotoshot_text::Key::NoticeInstantSaved, &[("name", &name)]);
+    notice::confirm(saved.as_str());
     Ok(())
 }
 
@@ -152,9 +191,18 @@ fn diagnostic(out: &std::path::Path) -> Result<(), Box<dyn Error>> {
     let mut timings = timing::Timings::new();
     let fonts = shotoshot_raster::Loading::start();
     let started = Instant::now();
-    let image = capture()?;
-    timings.record(timing::CAPTURE, started.elapsed());
-    println!("capture: {}x{}", image.width, image.height);
+    let (image, source) = capture_by()?;
+    let budget = match source {
+        Source::Screencopy => timing::CAPTURE_DIRECT,
+        _ => timing::CAPTURE,
+    };
+    timings.record(budget, started.elapsed());
+    println!(
+        "capture: {}x{} ({})",
+        image.width,
+        image.height,
+        source.name()
+    );
     // The full-screen capture is the stable measure of a PNG written and read back.
     let file = out.join("capture.png");
     let started = Instant::now();
@@ -181,18 +229,48 @@ fn diagnostic(out: &std::path::Path) -> Result<(), Box<dyn Error>> {
         }
     }
     println!("notice: failure and confirmation shown");
-    Ok(())
+    // The Settings window, in a configuration of its own: the user's stays untouched.
+    settings_window::diagnostic_step(out)
 }
 
-/// The whole desktop. X11 sessions capture the root window directly and fall back to the
-/// portal (desktops with one); Wayland only allows the portal (XWayland would see black).
+/// The whole desktop.
 fn capture() -> Result<shotoshot_ui::Image, Box<dyn Error>> {
+    capture_by().map(|(image, _)| image)
+}
+
+/// How the desktop was captured.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    X11,
+    Screencopy,
+    Portal,
+}
+impl Source {
+    fn name(self) -> &'static str {
+        match self {
+            Self::X11 => "x11",
+            Self::Screencopy => "screencopy",
+            Self::Portal => "portal",
+        }
+    }
+}
+
+/// The whole desktop and how it was taken. X11 sessions capture the root window directly and
+/// fall back to the portal (desktops with one). Wayland compositors that copy their outputs
+/// for clients (wlroots) are asked directly, the others through the portal; never X11, which
+/// XWayland would show black.
+fn capture_by() -> Result<(shotoshot_ui::Image, Source), Box<dyn Error>> {
     let x11_session = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "x11")
         || (std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some());
+    let portal = || portal::screenshot().map(|image| (image, Source::Portal));
     if x11_session {
-        x11::screenshot().or_else(|error| portal::screenshot().map_err(|_| error))
+        x11::screenshot()
+            .map(|image| (image, Source::X11))
+            .or_else(|error| portal().map_err(|_| error))
     } else {
-        portal::screenshot()
+        screencopy::screenshot()
+            .map(|image| (image, Source::Screencopy))
+            .or_else(|_| portal())
     }
 }
 
@@ -212,16 +290,23 @@ mod tests {
             &[][..],
             &["--capture"],
             &["--instant"],
+            &["--settings"],
             &["/home/me/a.shoto"],
         ] {
             assert!(!unattended(&args(attended)), "{attended:?}");
         }
         for silent in [
             &[clipboard::SERVE][..],
+            &[
+                shotoshot_ui::lens_page::FORGET_PAGE,
+                "/run/user/1/shotoshot-lens/lens-1-2.html",
+            ],
             &[notice::ARG, "message"],
             &[notice::CONFIRMATION, "message"],
             &["--linux-diagnostic", "/tmp/out"],
             &["--linux-x11-probe"],
+            &[QUIT],
+            &["--linux-settings-probe", "/tmp/out"],
             &["/home/me/a.shoto", editor::PROBE],
         ] {
             assert!(unattended(&args(silent)), "{silent:?}");

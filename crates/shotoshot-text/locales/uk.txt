@@ -165,6 +165,7 @@ notice.preferences = Налаштування збережено.
 notice.saved_editable = Зображення для редагування збережено разом з екраном.
 notice.color_copied = Код кольору скопійовано.
 notice.instant_saved = Знімок збережено на робочий стіл: {name}
+notice.saved_in = Зображення збережено в {folder}: {name}
 notice.ready = Shotoshot запущено: {shortcut} робить знімок екрана. Меню біля годинника.
 notice.shape_armed = Намалюйте її мишею. Esc для скасування.
 notice.instant_unavailable = Сполучення для миттєвого знімка недоступне. Змініть його в налаштуваннях Shotoshot.
@@ -183,6 +184,8 @@ error.stopped = Неочікуваний внутрішній збій. Shotosho
 error.already_running = Shotoshot уже запущено. Скористайтеся його значком в області сповіщень.
 error.editor_start = Не вдалося запустити редактор. Спробуйте зробити знімок ще раз.
 error.screenshot_refused = Робочий стіл відхилив знімок екрана.
+error.screenshot_no_answer = Робочий стіл не відповів на запит знімка екрана.
+error.screenshot_not_taken = Робочому столу не вдалося зробити знімок екрана.
 error.capture_shortcut_in_use = Сполучення для знімка вже зайняте. Виберіть інше.
 error.shortcut_in_use = Сполучення {shortcut} уже зайняте. Додаткові функції не ввімкнено.
 error.presentation_busy = Завершіть поточний знімок, перш ніж змінювати параметри презентації.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Мова Shotoshot
 installer.language.description = Її можна змінити пізніше в налаштуваннях Shotoshot.
 installer.shoto_file = Зображення Shotoshot для редагування
+linux.entry_comment = Знімайте область екрана, додавайте позначки й діліться нею
+linux.open_comment = Відкрити зображення Shotoshot для редагування
 
 # Pointer effects
 pointer.section_halo = Підсвічування
@@ -301,6 +306,7 @@ settings.edit_press = Натисніть нове сполучення клав�
 settings.edit_more = Додайте літеру або клавішу
 settings.edit_saved = Збережено, було: {keys}
 settings.start_with_windows_note = Готовий до знімання одразу після входу.
+settings.start_at_login = Запускати під час входу
 settings.live_capture_note = Знімок оновлюється, доки ви його не скопіюєте або не збережете.
 settings.mini_toolbar = Міні-панель інструментів
 settings.mini_toolbar_note = У знімку видно лише перо, копіювання та збереження. ⋯ покаже решту.

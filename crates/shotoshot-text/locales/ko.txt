@@ -165,6 +165,7 @@ notice.preferences = 설정을 저장했습니다.
 notice.saved_editable = 화면을 포함해 편집 가능한 이미지를 저장했습니다.
 notice.color_copied = 색상 코드를 복사했습니다.
 notice.instant_saved = 바탕 화면에 저장했습니다: {name}
+notice.saved_in = {folder}에 저장했습니다: {name}
 notice.ready = Shotoshot이 실행 중입니다. {shortcut} 키로 스크린샷을 찍습니다. 메뉴는 시계 옆에 있습니다.
 notice.shape_armed = 마우스로 그리세요. Esc로 취소합니다.
 notice.instant_unavailable = 즉시 스크린샷 바로 가기 키를 쓸 수 없습니다. Shotoshot 설정에서 변경하세요.
@@ -183,6 +184,8 @@ error.stopped = 예기치 않은 내부 오류가 발생했습니다. Shotoshot�
 error.already_running = Shotoshot이 이미 실행 중입니다. 알림 영역의 아이콘을 사용하세요.
 error.editor_start = 편집기를 시작할 수 없습니다. 다시 캡처해 보세요.
 error.screenshot_refused = 데스크톱이 스크린샷을 거부했습니다.
+error.screenshot_no_answer = 데스크톱이 스크린샷 요청에 응답하지 않았습니다.
+error.screenshot_not_taken = 데스크톱이 스크린샷을 찍지 못했습니다.
 error.capture_shortcut_in_use = 캡처 바로 가기 키가 이미 사용 중입니다. 다른 조합을 선택하세요.
 error.shortcut_in_use = 바로 가기 키 {shortcut}이(가) 이미 사용 중입니다. 추가 기능을 켜지 않았습니다.
 error.presentation_busy = 프레젠테이션 설정을 바꾸기 전에 현재 캡처를 마치세요.
@@ -238,6 +241,8 @@ keycap.delete == Del
 installer.language.title = Shotoshot 언어
 installer.language.description = 나중에 Shotoshot 설정에서 변경할 수 있습니다.
 installer.shoto_file = 편집 가능한 Shotoshot 이미지
+linux.entry_comment = 화면 영역을 캡처하고 주석을 달아 공유
+linux.open_comment = 편집 가능한 Shotoshot 이미지 편집
 
 # Pointer effects
 pointer.section_halo = 강조
@@ -301,6 +306,7 @@ settings.edit_press = 새 단축키를 누르세요
 settings.edit_more = 글자나 키를 추가하세요
 settings.edit_saved = 저장됨, 이전: {keys}
 settings.start_with_windows_note = 로그인하자마자 캡처할 수 있습니다.
+settings.start_at_login = 로그인 시 실행
 settings.live_capture_note = 복사하거나 저장할 때까지 캡처가 계속 업데이트됩니다.
 settings.mini_toolbar = 미니 도구 모음
 settings.mini_toolbar_note = 캡처에 펜, 복사, 저장만 표시합니다. ⋯ 를 누르면 나머지가 보입니다.

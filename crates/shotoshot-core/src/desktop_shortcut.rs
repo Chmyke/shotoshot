@@ -27,11 +27,15 @@ pub enum Desktop {
     Kde,
     /// xfconf, channel `xfce4-keyboard-shortcuts` (xfce4-screenshooter holds Print).
     Xfce,
+    /// Cinnamon (Linux Mint): GSettings `org.cinnamon.desktop.keybindings`, whose media keys
+    /// hold Print.
+    Cinnamon,
 }
 impl Desktop {
     /// The desktop of a session whose `XDG_CURRENT_DESKTOP` is `current`, labwc being also
     /// known by the `LABWC_PID` it sets. GNOME derivatives with shortcuts of their own (Budgie,
-    /// Cinnamon, Unity, Pantheon) are left out.
+    /// Unity, Pantheon) are left out; Cinnamon has its own way.
+    /// Sources checked on 2026-12-14: docs/contexte/portage.md, « Touche de capture ».
     pub fn detect(current: &str, labwc_pid: bool) -> Option<Self> {
         if labwc_pid {
             return Some(Self::Labwc);
@@ -44,6 +48,8 @@ impl Desktop {
             Some(Self::Kde)
         } else if has("xfce") {
             Some(Self::Xfce)
+        } else if has("x-cinnamon") || has("cinnamon") {
+            Some(Self::Cinnamon)
         } else if has("gnome")
             && !["budgie", "x-cinnamon", "unity", "pantheon", "mate"]
                 .iter()
@@ -60,12 +66,19 @@ impl Desktop {
             Self::Gnome => "gnome",
             Self::Kde => "kde",
             Self::Xfce => "xfce",
+            Self::Cinnamon => "cinnamon",
         }
     }
     fn from_tag(tag: &str) -> Option<Self> {
-        [Self::Labwc, Self::Gnome, Self::Kde, Self::Xfce]
-            .into_iter()
-            .find(|desktop| desktop.tag() == tag)
+        [
+            Self::Labwc,
+            Self::Gnome,
+            Self::Kde,
+            Self::Xfce,
+            Self::Cinnamon,
+        ]
+        .into_iter()
+        .find(|desktop| desktop.tag() == tag)
     }
 }
 
@@ -364,7 +377,11 @@ mod tests {
         assert_eq!(Desktop::detect("GNOME", false), Some(Desktop::Gnome));
         assert_eq!(Desktop::detect("KDE", false), Some(Desktop::Kde));
         assert_eq!(Desktop::detect("XFCE", false), Some(Desktop::Xfce));
-        for other in ["Budgie:GNOME", "X-Cinnamon", "MATE", "Hyprland", "sway", ""] {
+        assert_eq!(
+            Desktop::detect("X-Cinnamon", false),
+            Some(Desktop::Cinnamon)
+        );
+        for other in ["Budgie:GNOME", "MATE", "Hyprland", "sway", ""] {
             assert_eq!(Desktop::detect(other, false), None, "{other}");
         }
     }
@@ -479,6 +496,11 @@ mod tests {
                 desktop: Some(Desktop::Labwc),
                 shortcut: (CTRL, 0x41),
                 native: None,
+            },
+            Record {
+                desktop: Some(Desktop::Cinnamon),
+                shortcut: (0, PRINT_SCREEN),
+                native: Some("['Print', 'XF86Screenshot']".into()),
             },
         ] {
             assert_eq!(Record::parse(&record.to_text()).unwrap(), record);

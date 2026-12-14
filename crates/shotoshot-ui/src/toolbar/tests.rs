@@ -52,7 +52,17 @@ fn english_tooltips_are_unchanged() {
     let region = Rect::new(Point { x: 100., y: 100. }, Point { x: 400., y: 300. }).unwrap();
     let screen = Rect::new(Point::default(), Point { x: 1920., y: 1080. }).unwrap();
     for board in [false, true] {
-        for button in buttons_in(region, None, screen, 1., board, board, Fold::Full) {
+        for button in buttons_in(
+            region,
+            None,
+            screen,
+            1.,
+            Offer {
+                label_colors: board,
+                ..Offer::board(board)
+            },
+            Fold::Full,
+        ) {
             let hint = tooltip_in(&button, Language::En);
             assert!(ENGLISH_HINTS.contains(&hint.as_str()), "{hint}");
         }
@@ -81,8 +91,18 @@ fn french_tooltip_keeps_the_shortcut() {
 fn box_and_text_colour_sit_just_before_the_swatches_only_when_asked() {
     let region = Rect::new(Point { x: 100., y: 100. }, Point { x: 400., y: 300. }).unwrap();
     let screen = Rect::new(Point::default(), Point { x: 1920., y: 1080. }).unwrap();
-    let plain = buttons_in(region, None, screen, 1., false, false, Fold::Full);
-    let with = buttons_in(region, None, screen, 1., false, true, Fold::Full);
+    let plain = buttons_in(region, None, screen, 1., Offer::CAPTURE, Fold::Full);
+    let with = buttons_in(
+        region,
+        None,
+        screen,
+        1.,
+        Offer {
+            label_colors: true,
+            ..Offer::CAPTURE
+        },
+        Fold::Full,
+    );
     assert!(
         !plain
             .iter()
@@ -133,7 +153,7 @@ fn e_selects_the_eraser_and_its_button_follows_text_in_every_layout() {
     let region = Rect::new(Point { x: 100., y: 100. }, Point { x: 400., y: 300. }).unwrap();
     let screen = Rect::new(Point::default(), Point { x: 1920., y: 1080. }).unwrap();
     for board in [false, true] {
-        let buttons = buttons_in(region, None, screen, 1., board, false, Fold::Full);
+        let buttons = buttons_in(region, None, screen, 1., Offer::board(board), Fold::Full);
         let tools: Vec<Tool> = buttons
             .iter()
             .filter_map(|b| match b.action {
@@ -163,7 +183,7 @@ fn x_selects_the_blur_just_after_the_highlighter_except_on_a_board() {
     let region = Rect::new(Point { x: 100., y: 100. }, Point { x: 400., y: 300. }).unwrap();
     let screen = Rect::new(Point::default(), Point { x: 1920., y: 1080. }).unwrap();
     let tools = |board| {
-        buttons_in(region, None, screen, 1., board, false, Fold::Full)
+        buttons_in(region, None, screen, 1., Offer::board(board), Fold::Full)
             .into_iter()
             .filter_map(|b| match b.action {
                 Action::Tool(t) => Some((t, b)),
@@ -428,7 +448,7 @@ fn corner_panels_stay_separate_and_reachable() {
 fn the_folded_mini_toolbar_is_one_bar_and_unfolds_to_every_button() {
     let screen = Rect::new(Point::default(), Point { x: 1920., y: 1080. }).unwrap();
     let region = Rect::new(Point { x: 300., y: 200. }, Point { x: 1300., y: 800. }).unwrap();
-    let layout = |fold| buttons_in(region, None, screen, 1., false, false, fold);
+    let layout = |fold| buttons_in(region, None, screen, 1., Offer::CAPTURE, fold);
     let folded = layout(Fold::Folded);
     let actions: Vec<_> = folded.iter().map(|b| b.action).collect();
     assert_eq!(
