@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 /// The Store's own "Downloads and updates" page: the Updates row opens it instead of asking the
 /// site, since the Store updates the package itself.
 pub const UPDATES_PAGE: &str = "ms-windows-store://downloadsandupdates";
+/// The page of Windows Settings with the option that gives Print Screen to the Snipping Tool
+/// (Accessibility, Keyboard): the package may not change it, the user turns it off there.
+pub const KEYBOARD_SETTINGS: &str = "ms-settings:easeofaccess-keyboard";
 /// The package's startup task, declared in packaging/store/AppxManifest.xml.
 pub const STARTUP_TASK: &str = "ShotoshotStartup";
 

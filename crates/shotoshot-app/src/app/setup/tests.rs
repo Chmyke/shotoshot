@@ -464,7 +464,7 @@ fn only_painting_creates_the_painter() {
 const PRINT_SCREEN: (u32, u32) = (0, crate::print_screen::KEY);
 
 #[test]
-fn consent_is_asked_only_for_a_gated_bare_print_screen() {
+fn the_option_is_explained_only_for_a_gated_bare_print_screen() {
     let asks = |target, pending| Setup::request(target, pending).asks();
     assert!(asks(ShortcutTarget::Capture, PRINT_SCREEN));
     assert!(asks(ShortcutTarget::Instant, PRINT_SCREEN));
@@ -478,7 +478,7 @@ fn consent_is_asked_only_for_a_gated_bare_print_screen() {
 }
 
 #[test]
-fn enter_never_gives_consent_by_reflex() {
+fn enter_never_opens_windows_settings_by_reflex() {
     let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
     assert_eq!(ui.focus, 0);
     ui.recording = true;
@@ -490,13 +490,13 @@ fn enter_never_gives_consent_by_reflex() {
 }
 
 #[test]
-fn the_consent_window_says_what_changes_and_an_error_still_shows() {
+fn the_explaining_window_names_its_button_and_an_error_still_shows() {
     let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
     assert_eq!(
         ui.hint(),
-        tr_in(Language::En, Key::SetupAllowPrintScreenHint)
+        tr_in(Language::En, Key::SetupWindowsKeepsPrintScreen)
     );
-    assert!(view(&ui).save_label == Key::SetupAllowPrintScreen);
+    assert!(view(&ui).save_label == Key::SetupOpenWindowsSettings);
     ui.error = "refused".into();
     assert_eq!(ui.hint(), "refused");
     ui.error.clear();
@@ -507,7 +507,7 @@ fn the_consent_window_says_what_changes_and_an_error_still_shows() {
 }
 
 #[test]
-fn the_consent_window_fits_every_language() {
+fn the_explaining_window_fits_every_language() {
     let (_com, renderer) = renderer();
     for language in Language::ALL {
         let tag = language.tag();
@@ -522,7 +522,7 @@ fn the_consent_window_fits_every_language() {
         );
         let label = renderer
             .measure_text_in(
-                tr_in(language, Key::SetupAllowPrintScreen),
+                tr_in(language, Key::SetupOpenWindowsSettings),
                 TEXT_SIZE as f32,
                 language,
             )
@@ -550,10 +550,11 @@ fn the_consent_window_fits_every_language() {
             assert!(zone.max.y <= zones.size.y - MARGIN, "{tag}: {zone:?}");
         }
         // The same window shows the refusals as well.
-        let hints =
-            hints_in(language)
-                .into_iter()
-                .chain([tr_in(language, Key::SetupAllowPrintScreenHint).to_string()]);
+        let hints = hints_in(language).into_iter().chain([tr_in(
+            language,
+            Key::SetupWindowsKeepsPrintScreen,
+        )
+        .to_string()]);
         for hint in hints {
             let wrapped = renderer
                 .measure_wrapped_text_in(
@@ -570,7 +571,7 @@ fn the_consent_window_fits_every_language() {
 }
 
 #[test]
-fn clicks_follow_the_consent_layout() {
+fn clicks_follow_the_explaining_layout() {
     let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
     ui.fit(Language::En);
     let zones = ui.zones();
@@ -605,7 +606,7 @@ fn an_ordinary_window_is_unchanged() {
 }
 
 #[test]
-fn a_consent_window_that_cannot_measure_keeps_its_zones_apart() {
+fn an_explaining_window_that_cannot_measure_keeps_its_zones_apart() {
     let mut ui = Setup::request(ShortcutTarget::Capture, PRINT_SCREEN);
     ui.place(Language::De, Err(Error::new(E_FAIL, "no renderer")));
     let zones = ui.zones();

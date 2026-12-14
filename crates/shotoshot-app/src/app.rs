@@ -48,6 +48,9 @@ const BRUSH_TIMER: usize = 0x5357;
 const QUIT_TIMER: usize = 0x5158;
 /// Looks at the wallpaper once a change has settled, to bake the board over a foreign one.
 const BOARD_TIMER: usize = 0x5342;
+/// Reads the Print Screen option again while the shortcut window waits for the user to turn it
+/// off in Windows Settings (Store package only).
+const PRINT_SCREEN_TIMER: usize = 0x5350;
 /// How long the wallpaper or the displays must stay unchanged before `BOARD_TIMER` looks.
 const BOARD_SETTLE_MS: u32 = 1500;
 const BRUSH_DELAY_MS: u32 = 250;
@@ -332,8 +335,8 @@ impl App {
         }
         let first_run = target == setup::ShortcutTarget::Capture && self.settings.key == 0;
         let proposed = (0, crate::print_screen::KEY);
-        let ui = if first_run && self.print_screen.needs_consent(proposed.0, proposed.1) {
-            // The Store package changes nothing in Windows before the click (2026-11-30).
+        let ui = if first_run && self.print_screen.windows_keeps_key(proposed.0, proposed.1) {
+            // The Store package never changes the option: the window explains it (2026-12-09).
             setup::Setup::request(target, proposed)
         } else if first_run {
             // Print Screen works as soon as the window shows, not only once Save is pressed
@@ -350,8 +353,9 @@ impl App {
         };
         self.open_setup(hwnd, ui)
     }
-    /// Opens the consent window for `pending`, a bare Print Screen; saves and registers nothing.
-    fn ask_print_screen(
+    /// Opens the window that explains the Windows option keeping `pending`, a bare Print Screen;
+    /// saves and registers nothing.
+    fn explain_print_screen(
         &mut self,
         hwnd: HWND,
         target: setup::ShortcutTarget,
@@ -368,12 +372,13 @@ impl App {
             p.borrow_mut().suspend_shortcuts()?;
         }
         self.setup = true;
+        setup::stop_watching(hwnd, &mut self.setup_ui);
         self.setup_ui = ui;
         // Only these two can record a bare Print Screen: the other windows keep their size.
         self.setup_ui.gated = matches!(
             self.setup_ui.target,
             setup::ShortcutTarget::Capture | setup::ShortcutTarget::Instant
-        ) && self.print_screen.asks();
+        ) && self.print_screen.windows_keeps();
         unsafe {
             SetWindowLongPtrW(
                 hwnd,
@@ -447,6 +452,7 @@ impl App {
     }
     fn close_setup(&mut self, hwnd: HWND) -> Result<()> {
         self.setup = false;
+        setup::stop_watching(hwnd, &mut self.setup_ui);
         // The resident keeps no renderer at rest.
         self.setup_ui.painter = None;
         if let Some(p) = &self.presentation {

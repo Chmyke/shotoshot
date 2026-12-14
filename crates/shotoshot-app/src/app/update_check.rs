@@ -80,7 +80,8 @@ pub(super) fn open_download_page(owner: HWND) -> Result<()> {
     open(owner, DOWNLOAD_PAGE)
 }
 
-fn open(owner: HWND, page: &str) -> Result<()> {
+/// Opens `page` (a web page or a Windows link such as `ms-settings:`) with its default handler.
+pub(super) fn open(owner: HWND, page: &str) -> Result<()> {
     let opened = unsafe {
         ShellExecuteW(
             Some(owner),

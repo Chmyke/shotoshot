@@ -316,7 +316,12 @@ impl App {
                     invalidate(hwnd);
                 }
             }
+            WM_TIMER if w.0 == PRINT_SCREEN_TIMER => self.check_print_screen_option(hwnd)?,
             WM_ACTIVATE if w.0 & 0xffff != WA_INACTIVE as usize => {
+                // Back from Windows Settings: the option may be off already.
+                if self.setup_ui.watching {
+                    self.check_print_screen_option(hwnd)?;
+                }
                 if let Some(s) = &self.session
                     && s.capture.picker.is_none()
                     && !s.capture.eyedropper
@@ -400,14 +405,9 @@ impl App {
                 if shotoshot_core::store::gives_back_on_end_session(w.0 != 0, l.0 as u32) =>
             {
                 // Windows closes Shotoshot to remove or update its Store package, which runs
-                // nothing at uninstall: give back now what the website's uninstaller gives back
-                // (Mickael, 2026-11-21). After an update, the restarted resident takes them again.
-                if let Err(error) = self
-                    .print_screen
-                    .give_back(crate::print_screen::GiveBack::Pause)
-                {
-                    eprintln!("Print Screen could not be given back: {error}");
-                }
+                // nothing at uninstall: give the wallpaper back now, as the website's uninstaller
+                // does (Mickael, 2026-11-21). After an update, the restarted resident bakes again.
+                // Print Screen has nothing to give back: the package never changes its option.
                 // PITFALL: this message is input-synchronous: a COM call to Explorer from this
                 // thread fails (RPC_E_CANTCALLOUT_ININPUTSYNCCALL), and Windows starts no new
                 // process of a package it is removing (both measured 2026-11-21). The wallpaper
@@ -433,8 +433,8 @@ impl App {
                 if self.session.is_some() {
                     self.close_session(hwnd);
                 } else if self.setup && (self.hotkey.active() || self.print_screen.is_store()) {
-                    // In the Store package, the capture key may wait for the user's consent
-                    // while the other shortcuts work: `close_setup` quits only without any.
+                    // In the Store package, the capture key may wait for the Windows option while
+                    // the other shortcuts work: `close_setup` quits only without any.
                     self.close_setup(hwnd)?;
                 } else {
                     unsafe {

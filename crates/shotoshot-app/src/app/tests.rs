@@ -1945,7 +1945,7 @@ fn message_window() -> crate::resources::OwnedWindow {
         CreateWindowExW(
             WS_EX_TOOLWINDOW,
             w!("STATIC"),
-            w!("Print Screen consent test"),
+            w!("Print Screen option test"),
             WS_POPUP,
             0,
             0,
@@ -1973,9 +1973,22 @@ fn store_resident(
     app.instant.hotkey = crate::hotkey::Hotkey::with_system(owner, 3, system);
     app
 }
-fn needs_consent(app: &App) -> bool {
+fn kept(app: &App) -> bool {
     app.print_screen
-        .needs_consent(PRINT_SCREEN.0, PRINT_SCREEN.1)
+        .windows_keeps_key(PRINT_SCREEN.0, PRINT_SCREEN.1)
+}
+fn active(app: &App, target: setup::ShortcutTarget) -> bool {
+    match target {
+        setup::ShortcutTarget::Instant => app.instant.hotkey.active(),
+        _ => app.hotkey.active(),
+    }
+}
+/// The window explains the option for `target`, and its button was clicked.
+fn waiting(app: &mut App, owner: HWND, target: setup::ShortcutTarget) {
+    app.explain_print_screen(owner, target, PRINT_SCREEN)
+        .unwrap();
+    assert!(app.setup && app.setup_ui.asks());
+    app.setup_activate(owner, 2).unwrap();
 }
 
 #[test]
@@ -1986,7 +1999,6 @@ fn the_first_store_window_takes_nothing() {
     app.show_setup(owner.0).unwrap();
     let nothing_taken = |app: &App| {
         assert_eq!(scratch.option(), Some(1));
-        assert!(scratch.untouched());
         assert!(!app.hotkey.active());
         assert_eq!(app.settings.key, 0);
     };
@@ -1998,7 +2010,7 @@ fn the_first_store_window_takes_nothing() {
 }
 
 #[test]
-fn the_first_window_still_takes_print_screen_when_nothing_must_change() {
+fn the_first_window_still_takes_print_screen_when_the_option_is_off() {
     let owner = message_window();
     let scratch = crate::print_screen::tests::Scratch::new("app-first-free");
     let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
@@ -2006,28 +2018,64 @@ fn the_first_window_still_takes_print_screen_when_nothing_must_change() {
     app.show_setup(owner.0).unwrap();
     assert!(!app.setup_ui.asks());
     assert!(app.hotkey.active());
-    assert!(scratch.untouched());
+    assert_eq!(scratch.option(), Some(0));
 }
 
 #[test]
-fn a_click_takes_the_key_and_saves_it() {
+fn the_button_waits_for_the_user_then_takes_the_key() {
     use setup::ShortcutTarget::{Capture, Instant};
     for (name, target) in [("app-capture", Capture), ("app-instant", Instant)] {
         let owner = message_window();
         let scratch = crate::print_screen::tests::Scratch::new(name);
         let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
-        app.ask_print_screen(owner.0, target, PRINT_SCREEN).unwrap();
-        assert_eq!(scratch.option(), Some(1));
-        app.setup_activate(owner.0, 2).unwrap();
+        let before = app.current_shortcut(target);
+        waiting(&mut app, owner.0, target);
+        assert!(app.setup && app.setup_ui.watching, "{name}");
+        assert_eq!(scratch.option(), Some(1), "{name}: never written");
+        assert_eq!(app.current_shortcut(target), before, "{name}");
+        // A reading while the option is still on changes nothing.
+        app.check_print_screen_option(owner.0).unwrap();
+        assert!(app.setup && app.setup_ui.watching, "{name}");
+        // The user turns it off in Windows Settings.
+        scratch.set_option(0);
+        app.check_print_screen_option(owner.0).unwrap();
         assert!(!app.setup, "{name}: {}", app.setup_ui.error);
-        assert_eq!(scratch.option(), Some(0));
-        assert_eq!(app.current_shortcut(target), Some(PRINT_SCREEN));
-        assert!(!needs_consent(&app));
+        assert!(!app.setup_ui.watching, "{name}");
+        assert_eq!(app.current_shortcut(target), Some(PRINT_SCREEN), "{name}");
+        assert!(active(&app, target), "{name}");
+        assert!(!kept(&app), "{name}");
     }
 }
 
 #[test]
-fn a_save_without_the_consent_button_asks_first() {
+fn coming_back_to_the_window_reads_the_option() {
+    let owner = message_window();
+    let scratch = crate::print_screen::tests::Scratch::new("app-activate");
+    let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
+    waiting(&mut app, owner.0, setup::ShortcutTarget::Capture);
+    scratch.set_option(0);
+    app.handle(owner.0, WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0))
+        .unwrap();
+    assert!(!app.setup, "{}", app.setup_ui.error);
+    assert_eq!(app.settings.key, PRINT_SCREEN.1);
+}
+
+#[test]
+fn a_closed_window_reads_nothing_more() {
+    let owner = message_window();
+    let scratch = crate::print_screen::tests::Scratch::new("app-cancel");
+    let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
+    waiting(&mut app, owner.0, setup::ShortcutTarget::Capture);
+    app.setup_activate(owner.0, 1).unwrap();
+    assert!(!app.setup && !app.setup_ui.watching);
+    scratch.set_option(0);
+    app.check_print_screen_option(owner.0).unwrap();
+    assert!(!app.setup);
+    assert_eq!(app.settings.key, 0, "a cancelled window saves nothing");
+}
+
+#[test]
+fn a_save_without_the_button_explains_first() {
     let owner = message_window();
     let scratch = crate::print_screen::tests::Scratch::new("app-stale");
     let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
@@ -2036,13 +2084,16 @@ fn a_save_without_the_consent_button_asks_first() {
     app.setup_ui = setup::Setup::confirm(PRINT_SCREEN);
     app.setup_activate(owner.0, 2).unwrap();
     assert!(app.setup && app.setup_ui.asks());
+    assert!(
+        !app.setup_ui.watching,
+        "Windows Settings opens only on the button"
+    );
     assert_eq!(scratch.option(), Some(1));
     assert_eq!(app.settings.key, 0);
-    assert!(scratch.untouched());
 }
 
 #[test]
-fn an_edit_in_place_asks_before_saving() {
+fn an_edit_in_place_explains_before_saving() {
     use row_edit::Place;
     use shotoshot_ui::settings_panel::ShortcutRow;
     let _com = ComApartment::new().unwrap();
@@ -2108,7 +2159,6 @@ fn an_edit_in_place_asks_before_saving() {
                 assert!(app.menu.is_none(), "{what}: the menu would cover it");
                 assert_eq!(shortcuts(&app), before, "{what}");
                 assert_eq!(scratch.option(), Some(1), "{what}");
-                assert!(scratch.untouched(), "{what}");
             }
         }
     }
@@ -2132,30 +2182,24 @@ fn a_conflict_is_still_refused_in_place() {
         .unwrap();
     assert!(app.setup && app.setup_ui.inline, "the row says why");
     assert!(!app.setup_ui.error.is_empty());
-    assert!(scratch.untouched());
+    assert_eq!(scratch.option(), Some(1));
 }
 
 #[test]
-fn the_key_is_given_back_only_when_no_capture_uses_it() {
+fn leaving_print_screen_leaves_the_option_as_the_user_set_it() {
     let owner = message_window();
     let scratch = crate::print_screen::tests::Scratch::new("app-unused");
     let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
-    app.ask_print_screen(owner.0, setup::ShortcutTarget::Capture, PRINT_SCREEN)
-        .unwrap();
-    app.setup_activate(owner.0, 2).unwrap();
-    app.settings.instant_shortcut = crate::settings::Shortcut {
-        modifiers: PRINT_SCREEN.0,
-        key: PRINT_SCREEN.1,
-    };
+    waiting(&mut app, owner.0, setup::ShortcutTarget::Capture);
+    scratch.set_option(0);
+    app.check_print_screen_option(owner.0).unwrap();
     app.take_capture_shortcut(6, 19).unwrap();
-    assert_eq!(scratch.option(), Some(0), "instant capture still uses it");
-    app.save_instant_shortcut(owner.0, 6, 145).unwrap();
-    assert_eq!(scratch.option(), Some(1));
-    assert!(needs_consent(&app));
+    app.restore_print_screen_if_unused();
+    assert_eq!(scratch.option(), Some(0), "the package never writes it");
 }
 
 #[test]
-fn a_refused_key_undoes_a_new_consent() {
+fn a_refused_key_keeps_the_window_and_the_shortcut() {
     use setup::ShortcutTarget::{Capture, Instant};
     for (name, target) in [
         ("app-refused-capture", Capture),
@@ -2165,127 +2209,18 @@ fn a_refused_key_undoes_a_new_consent() {
         let scratch = crate::print_screen::tests::Scratch::new(name);
         let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::REFUSES);
         let before = app.current_shortcut(target);
-        app.ask_print_screen(owner.0, target, PRINT_SCREEN).unwrap();
-        app.setup_activate(owner.0, 2).unwrap();
+        waiting(&mut app, owner.0, target);
+        scratch.set_option(0);
+        app.check_print_screen_option(owner.0).unwrap();
         assert!(app.setup && !app.setup_ui.error.is_empty(), "{name}");
+        assert!(!app.setup_ui.watching, "{name}");
         assert_eq!(app.current_shortcut(target), before, "{name}");
-        assert_eq!(scratch.option(), Some(1), "{name}");
-        assert!(needs_consent(&app) && app.setup_ui.asks(), "{name}");
-
-        // A consent given earlier is not this click's to undo.
-        app.print_screen.allow().unwrap();
-        app.setup_activate(owner.0, 2).unwrap();
-        assert!(app.setup && !app.setup_ui.error.is_empty(), "{name}");
-        app.print_screen.on_quit().unwrap();
-        assert_eq!(scratch.option(), Some(1), "{name}");
-        assert!(!needs_consent(&app), "{name}");
-    }
-}
-
-/// A resident that took Print Screen for its capture shortcut after a click on the button.
-fn resident_with_print_screen(
-    owner: HWND,
-    scratch: &crate::print_screen::tests::Scratch,
-    target: setup::ShortcutTarget,
-) -> App {
-    let mut app = store_resident(owner, scratch, crate::hotkey::fake::ACCEPTS);
-    app.ask_print_screen(owner, target, PRINT_SCREEN).unwrap();
-    app.setup_activate(owner, 2).unwrap();
-    assert_eq!(scratch.option(), Some(0));
-    app
-}
-/// The next start of the package, whose capture shortcut is `capture`, with the option at
-/// `option`. Nothing is registered: at startup, a key that needs consent never is.
-fn next_start(
-    owner: HWND,
-    scratch: &crate::print_screen::tests::Scratch,
-    capture: (u32, u32),
-    option: u32,
-) -> App {
-    let mut app = store_resident(owner, scratch, crate::hotkey::fake::ACCEPTS);
-    scratch.set_option(option);
-    (app.settings.modifiers, app.settings.key) = capture;
-    app.settle_print_screen();
-    app
-}
-
-#[test]
-fn a_start_remembers_that_the_user_turned_the_option_on_again() {
-    let owner = message_window();
-    let scratch = crate::print_screen::tests::Scratch::new("app-withdrawn");
-    // Taken, then turned on again in Windows, and no Quit: shutting down gives nothing back.
-    drop(resident_with_print_screen(
-        owner.0,
-        &scratch,
-        setup::ShortcutTarget::Capture,
-    ));
-    assert!(needs_consent(&next_start(
-        owner.0,
-        &scratch,
-        PRINT_SCREEN,
-        1
-    )));
-    // Later, someone else turns it off: it is no longer this package's to turn on.
-    let mut app = next_start(owner.0, &scratch, PRINT_SCREEN, 0);
-    app.take_capture_shortcut(PRINT_SCREEN.0, PRINT_SCREEN.1)
-        .unwrap();
-    app.print_screen.on_quit().unwrap();
-    assert_eq!(scratch.option(), Some(0), "not taken by this package");
-    assert!(
-        needs_consent(&next_start(owner.0, &scratch, PRINT_SCREEN, 1)),
-        "no new click was made"
-    );
-}
-
-#[test]
-fn a_start_keeps_a_key_still_taken_after_a_crash() {
-    let owner = message_window();
-    let scratch = crate::print_screen::tests::Scratch::new("app-still-taken");
-    drop(resident_with_print_screen(
-        owner.0,
-        &scratch,
-        setup::ShortcutTarget::Capture,
-    ));
-    let app = next_start(owner.0, &scratch, PRINT_SCREEN, 0);
-    assert_eq!(scratch.option(), Some(0));
-    app.print_screen.on_quit().unwrap();
-    assert_eq!(scratch.option(), Some(1));
-    assert!(!needs_consent(&app), "the consent stays");
-}
-
-#[test]
-fn a_start_withdraws_the_consent_when_no_capture_uses_the_key() {
-    let owner = message_window();
-    // The website version changed the shared shortcut after a Quit, then after a crash.
-    for (name, quit) in [("app-unused-quit", true), ("app-unused-crash", false)] {
-        let scratch = crate::print_screen::tests::Scratch::new(name);
-        let app = resident_with_print_screen(owner.0, &scratch, setup::ShortcutTarget::Capture);
-        if quit {
-            app.print_screen.on_quit().unwrap();
-        }
-        drop(app);
-        let left = u32::from(quit);
-        let app = next_start(owner.0, &scratch, (0, 0x78), left);
-        assert_eq!(scratch.option(), Some(1), "{name}");
-        assert!(needs_consent(&app), "{name}");
+        assert_eq!(scratch.option(), Some(0), "{name}");
     }
 }
 
 #[test]
-fn a_start_of_the_website_version_gives_nothing_back() {
-    let owner = message_window();
-    let scratch = crate::print_screen::tests::Scratch::new("app-website-start");
-    let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
-    app.print_screen = scratch.website();
-    app.print_screen
-        .register(PRINT_SCREEN.0, PRINT_SCREEN.1, || Ok(()))
-        .unwrap();
-    app.settle_print_screen();
-    assert_eq!(scratch.option(), Some(0), "as before the consent existed");
-}
-
-#[test]
-fn the_consent_button_works_for_a_key_already_active() {
+fn a_key_already_active_is_registered_again() {
     use setup::ShortcutTarget::{Capture, Instant};
     for (name, target) in [
         ("app-active-capture", Capture),
@@ -2293,20 +2228,20 @@ fn the_consent_button_works_for_a_key_already_active() {
     ] {
         let owner = message_window();
         let scratch = crate::print_screen::tests::Scratch::new(name);
-        let mut app = resident_with_print_screen(owner.0, &scratch, target);
-        // Turned on again in Windows while Shotoshot runs, then chosen again.
+        let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
+        waiting(&mut app, owner.0, target);
+        scratch.set_option(0);
+        app.check_print_screen_option(owner.0).unwrap();
+        assert!(active(&app, target), "{name}");
+        // Turned on again in Windows while Shotoshot runs (its registration is now dead), then
+        // off again from the window.
         scratch.set_option(1);
-        app.ask_print_screen(owner.0, target, PRINT_SCREEN).unwrap();
-        assert!(app.setup_ui.asks(), "{name}");
-        app.setup_activate(owner.0, 2).unwrap();
+        waiting(&mut app, owner.0, target);
+        scratch.set_option(0);
+        app.check_print_screen_option(owner.0).unwrap();
         assert!(!app.setup, "{name}: {}", app.setup_ui.error);
-        assert_eq!(scratch.option(), Some(0), "{name}");
-        assert!(!needs_consent(&app), "{name}");
-        let active = match target {
-            Capture => app.hotkey.active(),
-            _ => app.instant.hotkey.active(),
-        };
-        assert!(active, "{name}");
+        assert!(active(&app, target), "{name}");
+        assert_eq!(app.current_shortcut(target), Some(PRINT_SCREEN), "{name}");
     }
 }
 
@@ -2319,14 +2254,14 @@ fn quit_requested() -> bool {
 }
 
 #[test]
-fn closing_the_consent_window_keeps_the_resident() {
+fn closing_the_explaining_window_keeps_the_resident() {
     let owner = message_window();
     let scratch = crate::print_screen::tests::Scratch::new("app-close");
     let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
     app.board_hotkey = crate::hotkey::Hotkey::with_system(owner.0, 5, crate::hotkey::fake::ACCEPTS);
     let off = crate::print_screen::Gate::off();
     app.board_hotkey.replace(&off, 1, 0x42, || Ok(())).unwrap();
-    app.ask_print_screen(owner.0, setup::ShortcutTarget::Capture, PRINT_SCREEN)
+    app.explain_print_screen(owner.0, setup::ShortcutTarget::Capture, PRINT_SCREEN)
         .unwrap();
     let close = |app: &mut App| app.handle(owner.0, WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap();
     close(&mut app);
@@ -2347,14 +2282,15 @@ fn repeated_enter_never_makes_enter_the_capture_key() {
     let owner = message_window();
     let scratch = crate::print_screen::tests::Scratch::new("app-enter");
     let mut app = store_resident(owner.0, &scratch, crate::hotkey::fake::ACCEPTS);
-    app.ask_print_screen(owner.0, setup::ShortcutTarget::Capture, PRINT_SCREEN)
+    app.explain_print_screen(owner.0, setup::ShortcutTarget::Capture, PRINT_SCREEN)
         .unwrap();
     for _ in 0..3 {
         app.setup_key(owner.0, 13).unwrap();
     }
     assert!(app.setup && app.setup_ui.asks());
+    assert!(!app.setup_ui.watching, "Enter never opens Windows Settings");
     assert_eq!(app.setup_ui.pending, Some(PRINT_SCREEN));
     assert_eq!(app.settings.key, 0);
     assert!(!app.hotkey.active());
-    assert!(scratch.untouched());
+    assert_eq!(scratch.option(), Some(1));
 }

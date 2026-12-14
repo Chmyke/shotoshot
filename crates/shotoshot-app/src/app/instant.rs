@@ -149,30 +149,30 @@ impl App {
             self.setup_ui.error = self.setup_ui.text(Key::SetupUsedByBoard);
             return Ok(());
         }
-        let consent = self.consent(hwnd, mods, key)?;
-        if consent == setup::Consent::Asked {
+        if self.kept_by_windows(hwnd, mods, key)? == setup::Kept::Explained {
             return Ok(());
         }
         let active = self.instant.hotkey.active() && self.settings.instant_shortcut == shortcut;
-        // A new consent applies to a key already active too: its option is on again.
-        if !active || consent == setup::Consent::Given {
+        // As for the capture shortcut (`setup_activate`): a dead registration is renewed.
+        let renew = active && self.print_screen.renews(mods, key);
+        if !active || renew {
             let mut next = self.settings.clone();
             next.instant_shortcut = shortcut;
-            if let Err(error) = self.take_with(consent, |app| {
-                if active {
-                    app.instant.hotkey.release();
-                }
-                let persist = app.persist_preferences;
-                app.instant
-                    .hotkey
-                    .replace(&app.print_screen, mods, key, || {
-                        if persist {
-                            next.save().map_err(crate::settings::unsaved)
-                        } else {
-                            Ok(())
-                        }
-                    })
-            }) {
+            if renew {
+                self.instant.hotkey.release();
+            }
+            let persist = self.persist_preferences;
+            if let Err(error) = self
+                .instant
+                .hotkey
+                .replace(&self.print_screen, mods, key, || {
+                    if persist {
+                        next.save().map_err(crate::settings::unsaved)
+                    } else {
+                        Ok(())
+                    }
+                })
+            {
                 let language = self.setup_ui.language;
                 self.setup_ui.error = super::setup::print_screen_error(mods, key, &error, language)
                     .unwrap_or_else(|| {

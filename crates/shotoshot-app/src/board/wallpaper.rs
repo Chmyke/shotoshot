@@ -119,7 +119,15 @@ impl Wallpaper {
     }
     /// Every screen back to the solid colour (the probe of 2026-10-10 showed the per-screen call
     /// has no documented way to do this).
+    /// PITFALL: in the Microsoft Store package, `SystemParametersInfoW` writes the user's registry
+    /// through the package's private copy: the screens change, but the real `WallPaper` value
+    /// keeps the old picture for the next sign in. `Enable(FALSE)` is run by Explorer and clears
+    /// the real value (both measured 2026-12-09). Never `Enable(TRUE)`: it shows an old picture of
+    /// Windows; `SetWallpaper` turns the background on by itself.
     pub fn clear_all(&self) -> Result<()> {
+        if crate::package::is_packaged() {
+            return unsafe { self.0.Enable(false) };
+        }
         unsafe {
             // An empty picture name removes the wallpaper; the call only reads the string.
             SystemParametersInfoW(

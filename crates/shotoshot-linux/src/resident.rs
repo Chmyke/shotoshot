@@ -299,7 +299,10 @@ pub fn run() -> Result<bool, Box<dyn Error>> {
         update: UpdateState::Idle,
     };
     use ksni::blocking::TrayMethods;
-    let handle = tray.spawn()?;
+    // GNOME has no StatusNotifierWatcher of its own (only the AppIndicator extension brings one):
+    // the resident keeps running without its icon, so the capture shortcut still works, and the
+    // icon appears as soon as a watcher does (issue #7).
+    let handle = tray.assume_sni_available(true).spawn()?;
     let exe = std::env::current_exe()?;
     first_run(&exe);
     for request in received {

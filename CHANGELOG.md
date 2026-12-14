@@ -2,6 +2,10 @@
 
 What changed in each version of Shotoshot, newest first.
 
+## 0.3.53 · 2026-12-14
+
+- On GNOME without the AppIndicator extension, Shotoshot no longer quits at start: it keeps running without its icon, the capture key still works, and the icon turns up as soon as the extension does.
+
 ## 0.3.52 · 2026-12-01
 
 Nothing you would notice in this version: the work is under the hood.

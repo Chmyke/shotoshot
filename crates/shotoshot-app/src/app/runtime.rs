@@ -38,22 +38,22 @@ fn started_by_hand() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Startup {
     Register,
-    /// Opens the consent window.
+    /// Opens the window that explains the Windows option.
     Ask,
     /// Leaves the key alone, without a word: nobody asked for a window at sign in.
     Skip,
 }
-fn startup_action(needs_consent: bool, by_hand: bool) -> Startup {
-    match (needs_consent, by_hand) {
+fn startup_action(windows_keeps: bool, by_hand: bool) -> Startup {
+    match (windows_keeps, by_hand) {
         (false, _) => Startup::Register,
         (true, true) => Startup::Ask,
         (true, false) => Startup::Skip,
     }
 }
 /// Whether the window that proposes the capture key opens. After a Cancel, there is still no
-/// key: a request for consent must not come back at every sign in.
-fn first_window_opens(first_run: bool, needs_consent: bool, by_hand: bool) -> bool {
-    first_run && startup_action(needs_consent, by_hand) != Startup::Skip
+/// key: the explanation of the Windows option must not come back at every sign in.
+fn first_window_opens(first_run: bool, windows_keeps: bool, by_hand: bool) -> bool {
+    first_run && startup_action(windows_keeps, by_hand) != Startup::Skip
 }
 /// The notice of a start by hand: the capture keys and where the menu is.
 pub(super) fn ready_text_in(
@@ -340,7 +340,7 @@ pub fn run() -> Result<()> {
             print_screen: crate::print_screen::Gate::windows(
                 persists_preferences(std::env::args()),
                 !editor_process && !diagnostic,
-            )?,
+            ),
             pending_brush: None,
             worker: None,
             prepared: None,
@@ -405,15 +405,16 @@ pub fn run() -> Result<()> {
                 return Err(Error::new(E_FAIL, "Cannot create the notification icon"));
             }
             // A saved bare Print Screen that Windows took back (reinstall, Windows Settings)
-            // is taken again here, exactly as when it was saved. The Store package needs the
-            // user's consent first: its settings may come from the website version.
-            app.settle_print_screen();
-            let needed = app.print_screen.needs_consent(0, crate::print_screen::KEY);
+            // is taken again here, exactly as when it was saved. The Store package waits for
+            // the user to turn the Windows option off: its settings may come from the website.
+            let needed = app
+                .print_screen
+                .windows_keeps_key(0, crate::print_screen::KEY);
             app.setup = first_window_opens(app.setup, needed, !needed || started_by_hand());
             let mut ask = None;
             if app.settings.key != 0 && !editor_process {
                 let (mods, key) = (app.settings.modifiers, app.settings.key);
-                let needed = app.print_screen.needs_consent(mods, key);
+                let needed = app.print_screen.windows_keeps_key(mods, key);
                 let action = startup_action(needed, needed && started_by_hand());
                 if action == Startup::Ask {
                     ask = Some((setup::ShortcutTarget::Capture, (mods, key)));
@@ -447,7 +448,7 @@ pub fn run() -> Result<()> {
                 let needed = !reserved
                     && app
                         .print_screen
-                        .needs_consent(shortcut.modifiers, shortcut.key);
+                        .windows_keeps_key(shortcut.modifiers, shortcut.key);
                 let action = startup_action(needed, needed && started_by_hand());
                 if action == Startup::Ask {
                     ask = Some((
@@ -512,7 +513,7 @@ pub fn run() -> Result<()> {
             if app.setup {
                 app.show_setup(hwnd)?;
             } else if let Some((target, pending)) = ask {
-                app.ask_print_screen(hwnd, target, pending)?;
+                app.explain_print_screen(hwnd, target, pending)?;
             } else if started_by_hand() && app.toast.is_none() {
                 // Started by hand (the Start menu shortcut passes the flag): say it runs and how
                 // to use it. The start with Windows stays silent (blind test of 2026-11-05).
@@ -607,11 +608,6 @@ pub fn run() -> Result<()> {
         app.presentation = None;
         app.hotkey = crate::hotkey::Hotkey::new(HWND::default());
         app.instant.hotkey = crate::hotkey::Hotkey::with_id(HWND::default(), 3);
-        // ORDER: once Shotoshot no longer owns the key. Only the resident of the Store package
-        // does anything here (`Gate`).
-        if let Err(error) = app.print_screen.on_quit() {
-            eprintln!("Print Screen could not be given back: {error}");
-        }
     }
     Ok(())
 }

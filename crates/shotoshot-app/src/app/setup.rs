@@ -3,7 +3,6 @@
 //! INVARIANTS: Layout is in 96-DPI logical pixels, scaled once at paint time. Painting and
 //! clicks read the same `SetupLayout`; English keeps the sizes the window had before translation.
 use super::*;
-use crate::print_screen::{Gate, GiveBack};
 use crate::render::{D2dCanvas, Renderer};
 use shotoshot_text::{Key, Language, Text, tr_in};
 
@@ -29,8 +28,9 @@ pub(super) use window::{Layout as SetupLayout, modifier_labels_in};
 pub(super) fn layout(renderer: &Renderer, language: Language) -> Result<SetupLayout> {
     layout_for(renderer, language, &hints_in(language))
 }
-/// The ordinary layout, then the one with the consent button. They share one size, so that the
-/// window never resizes while a key is chosen; a window that never asks keeps its own.
+/// The ordinary layout, then the one that explains the Windows option, with its button. They
+/// share one size, so that the window never resizes while a key is chosen; a window that never
+/// explains keeps its own.
 fn layouts(
     renderer: &Renderer,
     language: Language,
@@ -41,12 +41,12 @@ fn layouts(
         return Ok((plain, plain));
     }
     let mut hints = hints_in(language);
-    hints.push(tr_in(language, Key::SetupAllowPrintScreenHint).into());
-    let label = tr_in(language, Key::SetupAllowPrintScreen);
+    hints.push(tr_in(language, Key::SetupWindowsKeepsPrintScreen).into());
+    let label = tr_in(language, Key::SetupOpenWindowsSettings);
     let label = renderer.measure_text_in(label, window::TEXT_SIZE as f32, language)?;
     let plain = layout_for(renderer, language, &hints)?;
-    let consent = plain.with_action(label.x);
-    Ok((plain.widened(consent.size.x), consent))
+    let explain = plain.with_action(label.x);
+    Ok((plain.widened(explain.size.x), explain))
 }
 fn layout_for(renderer: &Renderer, language: Language, hints: &[String]) -> Result<SetupLayout> {
     let titles: Vec<&str> = TARGETS
@@ -151,7 +151,7 @@ impl ShortcutTarget {
     }
 }
 
-/// Room for the consent button's label when no renderer can measure it.
+/// Room for the label of the button that opens Windows Settings when no renderer can measure it.
 const UNMEASURED_ACTION: f64 = 190.;
 
 #[derive(Default)]
@@ -166,10 +166,13 @@ pub(super) struct Setup {
     /// The language of this opening: its texts and the layout that fits them.
     pub language: Language,
     pub layout: SetupLayout,
-    /// `layout` with the consent button, used while `asks`.
-    pub consent_layout: SetupLayout,
-    /// Taking a bare Print Screen needs the user's consent (Microsoft Store package).
+    /// `layout` with the button that opens Windows Settings, used while `asks`.
+    pub explain_layout: SetupLayout,
+    /// Windows keeps a bare Print Screen until the user turns its option off (Microsoft Store
+    /// package).
     pub gated: bool,
+    /// Windows Settings was opened from this window: the option is read again until it is off.
+    pub watching: bool,
     pub painter: Option<Renderer>,
     /// Changed in its row of Settings, with no window of its own.
     pub inline: bool,
@@ -197,8 +200,8 @@ impl Setup {
             ..Default::default()
         }
     }
-    /// Asks for the consent that `pending`, a bare Print Screen, needs. The field has the focus,
-    /// not the button: Enter alone never agrees (Mickael, 2026-11-30).
+    /// Explains the Windows option that keeps `pending`, a bare Print Screen. The field has the
+    /// focus, not the button: Enter alone never opens Windows Settings (Mickael, 2026-11-30).
     pub fn request(target: ShortcutTarget, pending: (u32, u32)) -> Self {
         Self {
             target,
@@ -207,7 +210,8 @@ impl Setup {
             ..Default::default()
         }
     }
-    /// Whether the button asks for consent instead of saving.
+    /// Whether the window explains the Windows option, and its button opens Windows Settings
+    /// instead of saving.
     pub fn asks(&self) -> bool {
         self.gated
             && !self.recording
@@ -222,7 +226,7 @@ impl Setup {
     /// Where everything is now: painting and clicks both read it.
     pub fn zones(&self) -> SetupLayout {
         if self.asks() {
-            self.consent_layout
+            self.explain_layout
         } else {
             self.layout
         }
@@ -248,14 +252,14 @@ impl Setup {
     ) {
         self.language = language;
         match measured {
-            Ok(((layout, consent), renderer)) => {
+            Ok(((layout, explain), renderer)) => {
                 self.layout = layout;
-                self.consent_layout = consent;
+                self.explain_layout = explain;
                 self.painter = Some(renderer);
             }
             Err(_) => {
                 self.layout = SetupLayout::default();
-                self.consent_layout = self.layout.with_action(UNMEASURED_ACTION);
+                self.explain_layout = self.layout.with_action(UNMEASURED_ACTION);
             }
         }
     }
@@ -272,7 +276,7 @@ impl Setup {
     }
     fn hint_key(&self) -> Key {
         if self.asks() {
-            return Key::SetupAllowPrintScreenHint;
+            return Key::SetupWindowsKeepsPrintScreen;
         }
         let any_key = matches!(
             self.target,
@@ -383,22 +387,39 @@ pub(super) fn print_screen_error(
         .then(|| tr_in(language, Key::SetupPrintScreenHeld).into())
 }
 
-/// What a key about to be registered needs from the user.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Consent {
-    NotNeeded,
-    /// The click was on the consent button; nothing is recorded yet.
-    Given,
-    /// The consent window is now open: nothing else may happen.
-    Asked,
+/// Opens Windows Settings on the page of the Print Screen option. Tests never open it.
+fn open_keyboard_settings(owner: HWND) -> Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    super::update_check::open(owner, shotoshot_core::store::KEYBOARD_SETTINGS)
 }
+/// Ends the reading of the option started by the button; nothing at rest reads it.
+pub(super) fn stop_watching(hwnd: HWND, ui: &mut Setup) {
+    ui.watching = false;
+    unsafe {
+        let _ = KillTimer(Some(hwnd), PRINT_SCREEN_TIMER);
+    }
+}
+
+/// Whether a key about to be registered is free, or kept by Windows until the user turns its
+/// option off.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Kept {
+    No,
+    /// The window that explains the Windows option is now open: nothing else may happen.
+    Explained,
+}
+/// How often the option is read again once Windows Settings was opened for it, while the window
+/// stays open: Windows sends no notice of the change to a packaged process (measured 2026-12-09).
+pub(super) const OPTION_POLL_MS: u32 = 500;
 
 impl App {
     /// Gives Print Screen back to the Snipping Tool once no Shotoshot shortcut uses it.
     pub(super) fn restore_print_screen_if_unused(&self) {
         if !self.uses_print_screen() {
             // Best effort: the shortcut is already saved; the uninstaller retries the restore.
-            let _ = self.print_screen.give_back(GiveBack::Unused);
+            let _ = self.print_screen.give_back();
         }
     }
     /// Whether a capture shortcut is a bare Print Screen.
@@ -407,46 +428,45 @@ impl App {
         crate::print_screen::is_bare(s.modifiers, s.key)
             || crate::print_screen::is_bare(s.instant_shortcut.modifiers, s.instant_shortcut.key)
     }
-    /// At startup, before any registration (`Gate::settle`).
-    pub(super) fn settle_print_screen(&self) {
-        if let Err(error) = self.print_screen.settle(self.uses_print_screen()) {
-            eprintln!("The Print Screen consent could not be checked: {error}");
-        }
-    }
     /// Before registering `mods` and `key`, with every other check passed.
-    pub(super) fn consent(&mut self, hwnd: HWND, mods: u32, key: u32) -> Result<Consent> {
-        if !self.print_screen.needs_consent(mods, key) {
-            return Ok(Consent::NotNeeded);
-        }
-        if self.setup_ui.asks() {
-            return Ok(Consent::Given);
+    pub(super) fn kept_by_windows(&mut self, hwnd: HWND, mods: u32, key: u32) -> Result<Kept> {
+        if !self.print_screen.windows_keeps_key(mods, key) {
+            return Ok(Kept::No);
         }
         // A row changed in place has no room to explain it, and a window may have opened
-        // before the option was turned on again: both ask in a window of their own.
+        // before the option was turned on again: both explain in a window of their own.
         let target = self.setup_ui.target;
         if self.setup_ui.inline {
             self.leave_row_edit();
         }
-        self.ask_print_screen(hwnd, target, (mods, key))?;
-        Ok(Consent::Asked)
+        self.explain_print_screen(hwnd, target, (mods, key))?;
+        Ok(Kept::Explained)
     }
-    /// Runs `take`, which registers and saves a capture key. A consent given by this very click
-    /// is recorded first, and undone with everything it allowed when `take` fails.
-    pub(super) fn take_with(
-        &mut self,
-        consent: Consent,
-        take: impl FnOnce(&mut Self) -> Result<()>,
-    ) -> Result<()> {
-        if consent != Consent::Given {
-            return take(self);
+    /// The button of the explaining window: Windows Settings opens on its keyboard page, and the
+    /// option is read again until it is off or the window closes.
+    fn open_print_screen_option(&mut self, hwnd: HWND) {
+        if let Err(error) = open_keyboard_settings(hwnd) {
+            eprintln!("Windows Settings could not be opened: {error}");
         }
-        let taken = self.print_screen.allow().and_then(|()| take(self));
-        if taken.is_err()
-            && let Err(error) = self.print_screen.give_back(GiveBack::Unused)
-        {
-            eprintln!("Print Screen could not be given back: {error}");
+        self.setup_ui.watching = true;
+        unsafe {
+            SetTimer(Some(hwnd), PRINT_SCREEN_TIMER, OPTION_POLL_MS, None);
         }
-        taken
+    }
+    /// The option read again, on the timer or when the window comes back to the front: once
+    /// the user turned it off, the key is saved and taken as a click on Save would.
+    pub(super) fn check_print_screen_option(&mut self, hwnd: HWND) -> Result<()> {
+        if !self.setup || !self.setup_ui.asks() {
+            stop_watching(hwnd, &mut self.setup_ui);
+            return Ok(());
+        }
+        if self.print_screen.windows_keeps() {
+            return Ok(());
+        }
+        stop_watching(hwnd, &mut self.setup_ui);
+        self.setup_ui.gated = false;
+        self.setup_ui.focus = 2;
+        self.setup_activate(hwnd, 2)
     }
     pub(super) fn setup_activate(&mut self, hwnd: HWND, action: usize) -> Result<()> {
         self.setup_ui.focus = action;
@@ -460,6 +480,11 @@ impl App {
                 let Some((mods, key)) = self.setup_ui.pending else {
                     return Ok(());
                 };
+                if self.setup_ui.asks() {
+                    self.open_print_screen_option(hwnd);
+                    invalidate(hwnd);
+                    return Ok(());
+                }
                 if let Some(index) = self.setup_ui.target.shape_index() {
                     if self.save_shape_shortcut(hwnd, index, mods, key)? {
                         self.close_setup(hwnd)?;
@@ -515,21 +540,22 @@ impl App {
                     invalidate(hwnd);
                     return Ok(());
                 }
-                let consent = self.consent(hwnd, mods, key)?;
-                if consent == Consent::Asked {
+                if self.kept_by_windows(hwnd, mods, key)? == Kept::Explained {
                     return Ok(());
                 }
                 let active = self.hotkey.active()
                     && self.settings.key == key
                     && self.settings.modifiers == mods;
-                // A new consent applies to a key already active too: its option is on again.
-                if (!active || consent == Consent::Given)
-                    && let Err(error) = self.take_with(consent, |app| {
-                        if active {
-                            app.hotkey.release();
+                // In the Store package, a bare Print Screen already active is registered again:
+                // after its option was turned on then off in Windows, the old registration is dead.
+                let renew = active && self.print_screen.renews(mods, key);
+                if (!active || renew)
+                    && let Err(error) = {
+                        if renew {
+                            self.hotkey.release();
                         }
-                        app.take_capture_shortcut(mods, key)
-                    })
+                        self.take_capture_shortcut(mods, key)
+                    }
                 {
                     let language = self.setup_ui.language;
                     self.setup_ui.error = print_screen_error(mods, key, &error, language)
@@ -590,13 +616,16 @@ impl App {
             let mut next = self.settings.clone();
             next.board_shortcut = shortcut;
             // Ctrl or Alt is required: never a bare Print Screen to take back from Windows.
-            if let Err(error) = self.board_hotkey.replace(&Gate::off(), mods, key, || {
-                if self.persist_preferences {
-                    next.save().map_err(crate::settings::unsaved)
-                } else {
-                    Ok(())
-                }
-            }) {
+            if let Err(error) =
+                self.board_hotkey
+                    .replace(&crate::print_screen::Gate::off(), mods, key, || {
+                        if self.persist_preferences {
+                            next.save().map_err(crate::settings::unsaved)
+                        } else {
+                            Ok(())
+                        }
+                    })
+            {
                 let code = error.code().0.to_string();
                 self.setup_ui.error = Text::with_in(
                     self.setup_ui.language,
@@ -628,7 +657,7 @@ fn view(ui: &Setup) -> window::View<'_> {
         focus: ui.focus,
         save_enabled: ui.pending.is_some() && !ui.recording,
         save_label: if ui.asks() {
-            Key::SetupAllowPrintScreen
+            Key::SetupOpenWindowsSettings
         } else {
             Key::SetupSave
         },
@@ -693,11 +722,11 @@ fn render(ui: &mut Setup, scale: i32) -> Result<Image> {
 }
 pub(super) fn preview() -> Result<()> {
     notice::preview()?;
-    let mut consent = Setup::request(ShortcutTarget::Capture, (0, crate::print_screen::KEY));
-    consent.fit(Language::En);
+    let mut explain = Setup::request(ShortcutTarget::Capture, (0, crate::print_screen::KEY));
+    explain.fit(Language::En);
     save_png(
-        &render(&mut consent, 1)?,
-        &std::path::Path::new("target").join("shotoshot-print-screen-consent.png"),
+        &render(&mut explain, 1)?,
+        &std::path::Path::new("target").join("shotoshot-print-screen-option.png"),
     )?;
     for (name, mut ui) in [
         (

@@ -7,24 +7,16 @@
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
- xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
- IgnorableNamespaces="uap desktop rescap virtualization">
+ IgnorableNamespaces="uap desktop rescap">
  <Identity Name="@NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64"/>
  <Properties>
   <DisplayName>Shotoshot</DisplayName>
   <PublisherDisplayName>@PUBLISHER_NAME@</PublisherDisplayName>
   <Logo>Assets\StoreLogo.png</Logo>
-  <!-- Measured 2026-11-21: the package's own registry writes are kept private. Two keys stay
-       real. Keyboard: Windows reads its Print Screen option there, which Shotoshot turns off only
-       after the user agrees (src/print_screen.rs). Desktop: clearing the board's wallpaper, back
-       to a solid colour, otherwise leaves the old picture in the real WallPaper value (measured
-       2026-11-30; src/board/wallpaper.rs). Nothing else: build-store.ps1 checks it. -->
-  <virtualization:RegistryWriteVirtualization>
-   <virtualization:ExcludedKeys>
-    <virtualization:ExcludedKey>HKEY_CURRENT_USER\Control Panel\Keyboard</virtualization:ExcludedKey>
-    <virtualization:ExcludedKey>HKEY_CURRENT_USER\Control Panel\Desktop</virtualization:ExcludedKey>
-   </virtualization:ExcludedKeys>
-  </virtualization:RegistryWriteVirtualization>
+  <!-- No registry key is excluded from virtualization (unvirtualizedResources refused twice by
+       Microsoft): the package never writes the Print Screen option, the user turns it off in
+       Windows Settings (src/print_screen.rs), and the board's solid colour goes through
+       IDesktopWallpaper, run by Explorer (src/board/wallpaper.rs). build-store.ps1 checks it. -->
  </Properties>
  <Resources><Resource Language="en-us"/></Resources>
  <Dependencies>
@@ -53,7 +45,5 @@
  <Capabilities>
   <!-- A desktop app: global capture key, every screen, the board's wallpaper. -->
   <rescap:Capability Name="runFullTrust"/>
-  <!-- Required by the two excluded keys above, and only for them. -->
-  <rescap:Capability Name="unvirtualizedResources"/>
  </Capabilities>
 </Package>
