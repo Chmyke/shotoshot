@@ -2,6 +2,11 @@
 
 What changed in each version of Shotoshot, newest first.
 
+## 0.3.55 · 2026-12-16
+
+- A left click on the Shotoshot icon next to the clock now takes a screenshot straight away; a right click opens the menu, with every option and the way to Settings.
+- The installer asks for your language with a tidy drop-down list, your Windows language already picked, instead of a long list of fifteen buttons.
+
 ## 0.3.54 · 2026-12-14
 
 - A Linux update, for the many of you on Linux: captures open faster (much faster on Raspberry Pi and other wlroots desktops), and the editor stops repainting the whole screen every time the mouse twitches.

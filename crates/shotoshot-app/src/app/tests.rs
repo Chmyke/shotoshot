@@ -135,7 +135,7 @@ fn installer_script() -> String {
 
 /// Updating is downloading the installer again and running it (2026-10-15): no task page to
 /// answer, no desktop shortcut offered. Only a pre-0.2.0 one is carried over. The one question
-/// is the language (2026-10-17), on a page of its own.
+/// is the language (2026-10-17), on a page of its own, in a drop-down list (2026-12-16).
 #[test]
 fn the_installer_asks_only_the_language_and_offers_no_desktop_shortcut() {
     let script = installer_script();
@@ -150,7 +150,10 @@ fn the_installer_asks_only_the_language_and_offers_no_desktop_shortcut() {
         })
         .collect();
     assert_eq!(pages.len(), 1, "exactly one page of our own: {pages:?}");
-    assert!(pages[0].contains("CreateInputOptionPage"), "{}", pages[0]);
+    // A drop-down list that shows the chosen language (2026-12-16), not a list of buttons.
+    assert!(pages[0].contains("CreateCustomPage"), "{}", pages[0]);
+    assert!(code.contains("TNewComboBox.Create(LanguagePage)"));
+    assert!(code.contains("Style := csDropDownList;"));
     assert!(script.contains("\nShowLanguageDialog=no\n"));
     // Every language of the wizard has its messages in the generated include, and the other
     // way round (shotoshot-text, example `inno`).
@@ -494,6 +497,52 @@ fn the_menu_stays_open_for_settings_and_the_icon_closes_it() {
     // A command closes the menu before it runs.
     app.menu_command(owner.0, 0, false).unwrap();
     assert!(app.menu.is_none());
+}
+
+#[test]
+fn a_left_click_on_the_icon_captures_unless_it_closes_the_menu() {
+    let owner = hidden_window();
+    let mut app = resident(owner.0);
+    app.setup = false;
+    let captures = || {
+        let mut message = MSG::default();
+        let mut count = 0;
+        while unsafe {
+            PeekMessageW(
+                &mut message,
+                Some(owner.0),
+                CAPTURE_MESSAGE,
+                CAPTURE_MESSAGE,
+                PM_REMOVE,
+            )
+        }
+        .as_bool()
+        {
+            count += 1;
+        }
+        count
+    };
+    // The menu open, a left click only closes it.
+    app.menu = Some(
+        tray_menu::Popup::open(
+            owner.0,
+            RECT::default(),
+            app.menu_values().unwrap(),
+            POINT {
+                x: -32000,
+                y: -32000,
+            },
+            false,
+        )
+        .unwrap(),
+    );
+    app.tray_left_click(owner.0).unwrap();
+    assert!(app.menu.is_none());
+    assert_eq!(captures(), 0);
+    // The menu closed, a left click captures at once and opens no menu.
+    app.tray_left_click(owner.0).unwrap();
+    assert!(app.menu.is_none());
+    assert_eq!(captures(), 1);
 }
 
 #[test]

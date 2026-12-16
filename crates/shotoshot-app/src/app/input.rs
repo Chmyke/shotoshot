@@ -144,9 +144,24 @@ impl App {
             ),
         })
     }
-    /// A click on the notification icon: opens the menu, or closes the open one.
+    /// A left click on the notification icon: closes an open menu, otherwise captures at once
+    /// (Mickael, 2026-12-16).
+    pub(super) fn tray_left_click(&mut self, hwnd: HWND) -> Result<()> {
+        if self.menu_dismissed_by_click(hwnd) {
+            return Ok(());
+        }
+        self.run_menu_command(hwnd, 1)
+    }
+    /// A right click on the notification icon: opens the menu, or closes the open one.
     pub(super) fn tray_click(&mut self, hwnd: HWND) -> Result<()> {
-        // The press already closed the menu by taking the foreground: this release ends there.
+        if self.menu_dismissed_by_click(hwnd) {
+            return Ok(());
+        }
+        self.menu(hwnd)
+    }
+    /// Whether this click on the icon only closes the menu: it was open, or the press already
+    /// closed it by taking the foreground and this release ends there.
+    fn menu_dismissed_by_click(&mut self, hwnd: HWND) -> bool {
         let closed_by_press = self
             .menu_closed_on_icon
             .take()
@@ -154,12 +169,9 @@ impl App {
         if self.menu.is_some() {
             self.menu_closing(hwnd);
             self.menu = None;
-            return Ok(());
+            return true;
         }
-        if closed_by_press {
-            return Ok(());
-        }
-        self.menu(hwnd)
+        closed_by_press
     }
     /// The menu window closed itself; `on_icon` when a press on the notification icon did it.
     pub(super) fn menu_closed(&mut self, root: HWND, on_icon: bool) {

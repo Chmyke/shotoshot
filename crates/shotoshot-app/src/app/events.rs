@@ -380,8 +380,12 @@ impl App {
                 }
             }
             TRAY_MESSAGE => {
-                if matches!(l.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) {
-                    self.tray_click(hwnd)?;
+                // Left click captures, right click opens the menu, as on Linux
+                // (Mickael, 2026-12-16).
+                match l.0 as u32 {
+                    WM_LBUTTONUP => self.tray_left_click(hwnd)?,
+                    WM_RBUTTONUP => self.tray_click(hwnd)?,
+                    _ => {}
                 }
             }
             tray_menu::COMMAND => self.menu_command(hwnd, w.0 as u32, l.0 != 0)?,

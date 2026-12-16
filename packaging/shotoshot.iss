@@ -3,7 +3,7 @@
 ; Test:  powershell -NoProfile -ExecutionPolicy Bypass -File packaging\test-installer.ps1
 ; RULE: keep AppVersion equal to [workspace.package] version in Cargo.toml (checked by the build script).
 
-#define AppVersion "0.3.54"
+#define AppVersion "0.3.55"
 #define AppName "Shotoshot"
 #define AppExeName "shotoshot.exe"
 #define AppPublisher "Mickaël Mancini"
@@ -158,7 +158,8 @@ const
 
 var
   HadOldDesktopLink: Boolean;
-  LanguagePage: TInputOptionWizardPage;
+  LanguagePage: TWizardPage;
+  LanguageList: TNewComboBox;
   LanguagePageShown: Boolean;
 
 function FindWindowEx(Parent, ChildAfter: HWND; ClassName: String; WindowName: Cardinal): HWND;
@@ -294,7 +295,8 @@ end;
 
 { Each language under its own name, the language of Windows already selected (the wizard
   speaks it, WizardTag; English when Shotoshot does not have it). There is no "Windows language"
-  choice (Mickael, 2026-11-04). An update keeps the language the app already has. }
+  choice (Mickael, 2026-11-04). An update keeps the language the app already has. A drop-down
+  list that shows the chosen language, not the whole list of languages (Mickael, 2026-12-16). }
 function ChoiceIndex(Tag: String): Integer;
 var
   I: Integer;
@@ -309,16 +311,23 @@ procedure InitializeWizard;
 var
   I, Index: Integer;
 begin
-  LanguagePage := CreateInputOptionPage(wpWelcome, CustomMessage('LanguagePageTitle'),
-    CustomMessage('LanguagePageDescription'), '', True, True);
+  LanguagePage := CreateCustomPage(wpWelcome, CustomMessage('LanguagePageTitle'),
+    CustomMessage('LanguagePageDescription'));
+  LanguageList := TNewComboBox.Create(LanguagePage);
+  LanguageList.Parent := LanguagePage.Surface;
+  LanguageList.Style := csDropDownList;
+  LanguageList.Left := 0;
+  LanguageList.Top := 0;
+  LanguageList.Width := ScaleX(240);
+  LanguageList.DropDownCount := ChoiceCount;
   for I := 0 to ChoiceCount - 1 do
-    LanguagePage.Add(CustomMessage('ChoiceName' + IntToStr(I)));
+    LanguageList.Items.Add(CustomMessage('ChoiceName' + IntToStr(I)));
   Index := ChoiceIndex(CurrentLanguage());
   if Index < 0 then
     Index := ChoiceIndex(CustomMessage('WizardTag'));
   if Index < 0 then
     Index := 0;
-  LanguagePage.SelectedValueIndex := Index;
+  LanguageList.ItemIndex := Index;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -335,7 +344,7 @@ var
 begin
   if not LanguagePageShown then
     Exit;
-  Choice := CustomMessage('ChoiceTag' + IntToStr(LanguagePage.SelectedValueIndex));
+  Choice := CustomMessage('ChoiceTag' + IntToStr(LanguageList.ItemIndex));
   if ForceDirectories(DataFolder)
     and SaveStringToFile(DataFolder + '\' + LanguageChoiceFile, Choice, False) then
     Log('Language handed to the app: ' + Choice)
