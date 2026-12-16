@@ -51,6 +51,8 @@ const BOARD_TIMER: usize = 0x5342;
 /// Reads the Print Screen option again while the shortcut window waits for the user to turn it
 /// off in Windows Settings (Store package only).
 const PRINT_SCREEN_TIMER: usize = 0x5350;
+/// Looks whether an editor asked for a capture ever said it was ready.
+const EDITOR_TIMER: usize = 0x4544;
 /// How long the wallpaper or the displays must stay unchanged before `BOARD_TIMER` looks.
 const BOARD_SETTLE_MS: u32 = 1500;
 const BRUSH_DELAY_MS: u32 = 250;
@@ -326,6 +328,26 @@ impl App {
         }
         Ok(())
     }
+    /// Starts the wait for an editor that a capture was asked from before it was ready.
+    fn watch_editor(&self, hwnd: HWND) {
+        if let Some(worker) = &self.worker {
+            unsafe {
+                SetTimer(Some(hwnd), EDITOR_TIMER, worker.patience_ms(), None);
+            }
+        }
+    }
+    /// The wait is over: an editor still not ready is stopped. Its exit then starts a cold one,
+    /// or says that the editor could not start (`editor_exited`): never a silent wait.
+    fn editor_late(&mut self, hwnd: HWND) {
+        unsafe {
+            let _ = KillTimer(Some(hwnd), EDITOR_TIMER);
+        }
+        if let Some(worker) = &self.worker
+            && worker.pending_request()
+        {
+            worker.stop();
+        }
+    }
     fn show_setup(&mut self, hwnd: HWND) -> Result<()> {
         self.show_shortcut_setup(hwnd, setup::ShortcutTarget::Capture)
     }
@@ -385,6 +407,18 @@ impl App {
                 GWL_STYLE,
                 (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU).0 as isize,
             );
+            // In the taskbar and in Alt+Tab while it is open: behind another window, nobody
+            // found it again. PITFALL: never WS_EX_APPWINDOW, which marks an editor.
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_TOOLWINDOW.0 as isize));
+            // No fading out: a capture that closes the window must not show it.
+            let still: i32 = 1;
+            let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                hwnd,
+                windows::Win32::Graphics::Dwm::DWMWA_TRANSITIONS_FORCEDISABLED,
+                (&still as *const i32).cast(),
+                std::mem::size_of_val(&still) as u32,
+            );
             let dark: i32 = 1;
             let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
                 hwnd,
@@ -405,7 +439,7 @@ impl App {
                 &mut bounds,
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                 false,
-                WS_EX_TOOLWINDOW,
+                WINDOW_EX_STYLE(0),
                 dpi,
             )?;
             let mut monitor = MONITORINFO {
@@ -451,6 +485,48 @@ impl App {
         }
     }
     fn close_setup(&mut self, hwnd: HWND) -> Result<()> {
+        self.end_setup(hwnd)?;
+        // The Settings window shows the shortcut as recorded, or as it stays, and comes back
+        // to the front when the shortcut window was opened from it. A row changed in place
+        // already is where it was: fronting Settings would close the menu around it.
+        if !self.setup_ui.inline {
+            self.front_settings_window();
+        }
+        self.refresh_settings_window()
+    }
+    /// Whether a shortcut of Shotoshot answers: without any, closing the shortcut window quits.
+    fn any_shortcut_active(&self) -> bool {
+        self.hotkey.active() || self.instant.hotkey.active() || self.board_hotkey.active()
+    }
+    /// Makes way for what the user asks while a shortcut is being changed: the first window
+    /// after an install already took its key, so leaving it loses nothing. False when closing
+    /// the window would quit Shotoshot: it then comes to the front instead.
+    /// Never ignore a request in silence because this window is open, perhaps unseen.
+    fn dismiss_setup(&mut self, hwnd: HWND) -> Result<bool> {
+        if !self.setup {
+            return Ok(true);
+        }
+        if self.setup_ui.inline {
+            self.row_edit_cancel(hwnd)?;
+            return Ok(true);
+        }
+        if !self.any_shortcut_active() {
+            unsafe {
+                let _ = SetForegroundWindow(hwnd);
+            }
+            return Ok(false);
+        }
+        // Without fronting Settings: that would close the menu, or cover what gets captured.
+        self.end_setup(hwnd)?;
+        self.refresh_settings_window()?;
+        unsafe {
+            // The screen without the window, before anything reads it.
+            let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+        }
+        Ok(true)
+    }
+    /// Closes the shortcut window, or stops a row from listening; the shortcuts work again.
+    fn end_setup(&mut self, hwnd: HWND) -> Result<()> {
         self.setup = false;
         setup::stop_watching(hwnd, &mut self.setup_ui);
         // The resident keeps no renderer at rest.
@@ -459,23 +535,16 @@ impl App {
             let _conflicts = p.borrow_mut().resume_shortcuts()?;
         }
         unsafe {
-            if self.hotkey.active()
-                || self.instant.hotkey.active()
-                || self.board_hotkey.active()
-                || self.setup_ui.target.shape_index().is_some()
-            {
+            if self.any_shortcut_active() || self.setup_ui.target.shape_index().is_some() {
                 let _ = ShowWindow(hwnd, SW_HIDE);
+                // Hidden, the resident is a tool window again (see `open_setup`).
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW.0 as isize);
             } else {
                 PostQuitMessage(0);
             }
         }
-        // The Settings window shows the shortcut as recorded, or as it stays, and comes back
-        // to the front when the shortcut window was opened from it. A row changed in place
-        // already is where it was: fronting Settings would close the menu around it.
-        if !self.setup_ui.inline {
-            self.front_settings_window();
-        }
-        self.refresh_settings_window()
+        Ok(())
     }
     fn save_shape_shortcut(
         &mut self,
@@ -565,7 +634,7 @@ impl App {
             }
             return Ok(());
         }
-        if self.setup {
+        if !self.dismiss_setup(hwnd)? {
             return Ok(());
         }
         if !self.quit_after_capture {
@@ -573,6 +642,7 @@ impl App {
                 self.worker = Some(editor_process::EditorProcess::spawn(hwnd, false)?);
             }
             let worker = self.worker.as_mut().unwrap();
+            let waiting = worker.pending_request();
             unsafe {
                 let _ = AllowSetForegroundWindow(worker.pid());
             }
@@ -580,6 +650,9 @@ impl App {
                 self.activate_editor(window)?;
             } else if let Some(window) = worker.active_window() {
                 unsafe { PostMessageW(Some(window), CAPTURE_MESSAGE, WPARAM(0), LPARAM(0))? };
+            } else if worker.pending_request() && !waiting {
+                // Pressing again does not start the wait over.
+                self.watch_editor(hwnd);
             }
             return Ok(());
         }

@@ -81,8 +81,16 @@ fn save_to(image: &Image, folder: &Path) -> Result<PathBuf> {
 
 impl App {
     pub(super) fn start_instant_capture(&mut self, hwnd: HWND) {
-        if self.setup || self.session.is_some() || self.worker_busy() {
+        if self.session.is_some() || self.worker_busy() {
             return;
+        }
+        match self.dismiss_setup(hwnd) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                report(hwnd, &error);
+                return;
+            }
         }
         self.toast = None;
         self.instant.clear_feedback();

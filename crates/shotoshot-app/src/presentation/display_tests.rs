@@ -56,6 +56,25 @@ fn display_change_keeps_shape_shortcuts_suspended_during_setup() {
         "display reconstruction reactivated a suspended shape shortcut"
     );
     assert!(p.enabled.shapes);
+    // Switching something else on from the menu leaves the shortcuts suspended too.
+    p.set_enabled(Enabled {
+        shapes: true,
+        mouse: true,
+        ..Default::default()
+    })
+    .unwrap();
+    let free = unsafe { RegisterHotKey(Some(owner.0), 200, modifiers, key as u32) };
+    if free.is_ok() {
+        unsafe {
+            UnregisterHotKey(Some(owner.0), 200).unwrap();
+        }
+    }
+    assert!(free.is_ok(), "a switch reactivated a suspended shortcut");
+    p.resume_shortcuts().unwrap();
+    assert!(
+        unsafe { RegisterHotKey(Some(owner.0), 200, modifiers, key as u32) }.is_err(),
+        "the shortcut answers again"
+    );
     p.stop().unwrap();
 }
 

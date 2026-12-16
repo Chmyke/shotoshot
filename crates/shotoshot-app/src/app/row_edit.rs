@@ -111,12 +111,9 @@ impl App {
         place: Place,
         row: ShortcutRow,
     ) -> Result<()> {
-        if self.setup {
-            if !self.setup_ui.inline {
-                // The shortcut window of the first run is open: it keeps the keyboard.
-                return Ok(());
-            }
-            self.row_edit_cancel(owner)?;
+        // The shortcut window of the first run, perhaps unseen behind another one, makes way.
+        if !self.dismiss_setup(owner)? {
+            return Ok(());
         }
         if self.persist_preferences {
             self.reload_settings()?;

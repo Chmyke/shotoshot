@@ -297,7 +297,7 @@ impl Presentation {
     /// Registers the pointer shortcuts the settings name, while the halo or the loupe is on.
     pub(super) fn sync_pointer_keys(&mut self) {
         self.release_pointer_keys();
-        if !self.enabled.pointer() {
+        if !self.enabled.pointer() || self.suspended {
             return;
         }
         for (index, shortcut) in self.preferences.pointer.shortcuts().into_iter().enumerate() {

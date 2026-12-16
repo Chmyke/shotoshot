@@ -106,6 +106,9 @@ pub(crate) struct Presentation {
     input_monitor: POINT,
     halo_state: halo::HaloState,
     capture_resume: Option<(Enabled, POINT)>,
+    /// A shortcut is being changed: no drawing or pointer shortcut is registered until
+    /// `resume_shortcuts`, whatever is switched on or off meanwhile.
+    suspended: bool,
     /// Trail, click waves and smooth follow of the halo.
     effects: shotoshot_core::pointer::Effects,
     /// The halo layer's screen position and the monitor scale it was painted for.
@@ -156,6 +159,7 @@ impl Presentation {
             input_monitor: POINT::default(),
             halo_state: halo::HaloState::default(),
             capture_resume: None,
+            suspended: false,
             effects: Default::default(),
             halo_origin: POINT::default(),
             halo_scale: 1.,
@@ -253,7 +257,11 @@ impl Presentation {
         } else {
             None
         };
-        if let Err(error) = self.bindings.available(enabled) {
+        let bound = Enabled {
+            shapes: enabled.shapes && !self.suspended,
+            ..enabled
+        };
+        if let Err(error) = self.bindings.available(bound) {
             let _ = self.stop();
             return Err(error);
         }
@@ -393,6 +401,7 @@ impl Presentation {
     }
     pub fn suspend_shortcuts(&mut self) -> Result<()> {
         // The shortcut window records keys: the pointer shortcuts must not answer meanwhile.
+        self.suspended = true;
         self.release_pointer_keys();
         self.release_gesture()?;
         self.bindings.set(Enabled {
@@ -401,6 +410,7 @@ impl Presentation {
         })
     }
     pub fn resume_shortcuts(&mut self) -> Result<Vec<shotoshot_text::Key>> {
+        self.suspended = false;
         self.sync_pointer_keys();
         let result = self.bindings.available(self.enabled);
         if result.is_err() {

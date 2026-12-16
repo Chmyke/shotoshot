@@ -198,6 +198,11 @@ impl EditorProcess {
     pub fn pending_request(&self) -> bool {
         self.activation.pending
     }
+    /// How long a requested capture waits for this editor to be ready. A cold one is the last
+    /// chance before an error: a slow disk or an antivirus reading the program gets more time.
+    pub fn patience_ms(&self) -> u32 {
+        if self.prepared { 5_000 } else { 15_000 }
+    }
     pub fn stop(&self) {
         unsafe {
             let _ = TerminateJobObject(self.child._job.0, 1);
@@ -336,6 +341,14 @@ pub(super) mod tests {
         };
         editor.activation.ready(HWND(17 as _));
         editor
+    }
+    /// An editor that started and never says it is ready.
+    pub(in crate::app) fn silent_editor(prepared: bool) -> EditorProcess {
+        EditorProcess {
+            child: child_fixture("waiting_child"),
+            activation: Activation::default(),
+            prepared,
+        }
     }
     /// Whether `editor`'s process ends within three seconds.
     pub(in crate::app) fn ends(editor: &EditorProcess) -> bool {

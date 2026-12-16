@@ -32,6 +32,7 @@ impl App {
                 }
             }
             editor_process::EXITED => self.editor_exited(hwnd, w.0 as u32)?,
+            WM_TIMER if w.0 == EDITOR_TIMER => self.editor_late(hwnd),
             WM_TIMER if w.0 == BRUSH_TIMER => self.brush_timer(hwnd)?,
             // One-shot: the frame it asks for arms the next blink.
             WM_TIMER if w.0 == crate::session::CARET_TIMER => {
@@ -124,7 +125,7 @@ impl App {
                 // row's keys.
                 self.row_edit_record(hwnd, (l.0 as u32) & 0xffff, (l.0 as u32) >> 16)?;
             }
-            WM_HOTKEY if self.setup => {
+            WM_HOTKEY if self.setup && !self.answers_behind_setup(hwnd, w.0) => {
                 // A registered shortcut pressed in the window is recorded, listening or not.
                 self.setup_ui.recording = true;
                 self.setup_ui
@@ -462,6 +463,16 @@ impl App {
         self.persist_brush(hwnd)?;
         self.persist_custom_color()?;
         Ok(Some(LRESULT(0)))
+    }
+
+    /// Whether hot key `id` does its work although the shortcut window is open: that window is
+    /// behind another one, so the user is not choosing keys, perhaps not even aware of it.
+    fn answers_behind_setup(&self, hwnd: HWND, id: usize) -> bool {
+        let behind = unsafe { GetForegroundWindow() } != hwnd;
+        behind
+            && (self.hotkey.matches(id)
+                || self.instant.hotkey.matches(id)
+                || self.board_hotkey.matches(id))
     }
 
     /// Keeps the fields the presentation changed by manipulation. Persisted settings are read

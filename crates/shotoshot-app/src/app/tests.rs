@@ -2294,3 +2294,93 @@ fn repeated_enter_never_makes_enter_the_capture_key() {
     assert!(!app.hotkey.active());
     assert_eq!(scratch.option(), Some(1));
 }
+
+/// The first window after an install, its Print Screen already taken, left open by the user.
+fn first_window(owner: HWND) -> App {
+    let mut app = resident(owner);
+    app.setup = false;
+    app.hotkey = crate::hotkey::Hotkey::with_system(owner, 1, crate::hotkey::fake::ACCEPTS);
+    app.show_setup(owner).unwrap();
+    assert!(app.setup && !app.setup_ui.inline && app.hotkey.active());
+    app
+}
+fn tool_window(hwnd: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 }
+}
+
+#[test]
+fn a_capture_closes_the_first_window_instead_of_being_ignored() {
+    // From the menu, then from the key while the window is behind another one: the
+    // message-only window of the test is never in front.
+    for (what, message, id) in [("menu", CAPTURE_MESSAGE, 0), ("key", WM_HOTKEY, 1)] {
+        let owner = message_window();
+        let mut app = first_window(owner.0);
+        assert!(!tool_window(owner.0), "{what}: found in the taskbar");
+        app.worker = Some(editor_process::tests::silent_editor(true));
+        app.handle(owner.0, message, WPARAM(id), LPARAM(0)).unwrap();
+        assert!(!app.setup, "{what}: the window made way");
+        assert!(tool_window(owner.0), "{what}: hidden again at rest");
+        assert!(app.worker.as_ref().unwrap().pending_request(), "{what}");
+        assert_eq!(app.settings.key, PRINT_SCREEN.1, "{what}: the key stays");
+        assert!(app.hotkey.active(), "{what}");
+    }
+}
+
+#[test]
+fn a_menu_row_listens_although_the_first_window_is_open() {
+    use tray_menu::EditOp;
+    let owner = message_window();
+    let mut app = first_window(owner.0);
+    app.menu = Some(
+        tray_menu::Popup::open(
+            owner.0,
+            RECT::default(),
+            app.menu_values().unwrap(),
+            POINT {
+                x: -32000,
+                y: -32000,
+            },
+            false,
+        )
+        .unwrap(),
+    );
+    app.menu_edit(owner.0, 171, EditOp::Begin).unwrap();
+    assert!(app.setup && app.setup_ui.inline, "the row listens");
+    assert!(app.menu.as_ref().unwrap().editing().is_some());
+}
+
+#[test]
+fn a_window_whose_closing_would_quit_stays_open() {
+    let owner = message_window();
+    let mut app = resident(owner.0);
+    assert!(!app.dismiss_setup(owner.0).unwrap());
+    assert!(app.setup, "no shortcut answers yet");
+}
+
+#[test]
+fn an_editor_that_never_answers_is_stopped_then_replaced_or_reported() {
+    for prepared in [true, false] {
+        let owner = message_window();
+        let mut app = resident(owner.0);
+        app.setup = false;
+        app.worker = Some(editor_process::tests::silent_editor(prepared));
+        // Without a request, an editor that still prepares itself is left alone.
+        app.editor_late(owner.0);
+        assert!(app.worker.as_ref().unwrap().exit_code().unwrap().is_none());
+        app.start_capture(owner.0).unwrap();
+        let worker = app.worker.as_ref().unwrap();
+        assert!(worker.pending_request());
+        assert_eq!(worker.retry_cold(), prepared, "only a prepared one retries");
+        app.handle(owner.0, WM_TIMER, WPARAM(EDITOR_TIMER), LPARAM(0))
+            .unwrap();
+        assert!(editor_process::tests::ends(app.worker.as_ref().unwrap()));
+        if !prepared {
+            let pid = app.worker.as_ref().unwrap().pid();
+            assert!(
+                app.editor_exited(owner.0, pid).is_err(),
+                "the last chance failed: the user reads it"
+            );
+            assert!(app.worker.is_none());
+        }
+    }
+}
