@@ -3,9 +3,10 @@
 //! INVARIANTS: `caret` and `anchor` are byte offsets on char boundaries of `text`;
 //! geometry comes from the caller's text measure, the same one that renders the text.
 use crate::{Canvas, Capture, Ink, caret, keys};
+use shotoshot_core::letters::{self, settle};
 use shotoshot_core::{
-    Label, Modifiers, Object, Point, Rect, Shape, TextSpec, kept_block, label_ink, rotate_point,
-    text_lines,
+    Label, LetterInks, Modifiers, Object, Point, Rect, Shape, TextSpec, Units, kept_block,
+    label_ink, rotate_point, text_lines,
 };
 use std::ops::Range;
 
@@ -58,6 +59,8 @@ pub struct TextField {
     /// What an input method is composing at the caret: shown underlined in place of the
     /// selection, not part of the text until committed through `insert`.
     preedit: String,
+    /// The colours of the letters, kept on them as the text changes (`LetterInks`).
+    letters: LetterInks,
 }
 
 impl TextField {
@@ -74,7 +77,7 @@ impl TextField {
                         label,
                         ink,
                         extent,
-                        ..
+                        colors,
                     },
                 style,
                 rotation,
@@ -95,6 +98,7 @@ impl TextField {
                 dragging: false,
                 undo: Vec::new(),
                 preedit: String::new(),
+                letters: LetterInks::open(text, colors, Units::Utf8),
             },
             _ => Self {
                 position: p,
@@ -112,6 +116,7 @@ impl TextField {
                 dragging: false,
                 undo: Vec::new(),
                 preedit: String::new(),
+                letters: LetterInks::default(),
             },
         }
     }
@@ -129,6 +134,7 @@ impl TextField {
             single_line: true,
             caret: text.len(),
             anchor: 0,
+            letters: LetterInks::open(&text, &[], Units::Utf8),
             text,
             dragging: false,
             undo: Vec::new(),
@@ -211,6 +217,39 @@ impl TextField {
         self.text.replace_range(a..b, &s);
         self.caret = a + s.len();
         self.anchor = self.caret;
+        self.letters.follow(self.text.as_bytes(), self.caret);
+    }
+    /// A colour from the palette: a panel's background, whole; on a plain text, the
+    /// selected letters and the next ones (`LetterInks::choose`), the whole text while it
+    /// has no letter.
+    pub fn set_color(&mut self, rgb: [u8; 3]) {
+        let (a, b) = self.selection();
+        if self.label.is_some() || self.letters.choose(a..b, Some(rgb)) {
+            self.color = rgb;
+        }
+    }
+    /// The colour the toolbar marks for this field: the next letters' on a plain text,
+    /// the panel's on a box.
+    pub fn shown_color(&self) -> [u8; 3] {
+        match self.label {
+            Some(_) => self.color,
+            None => self.letters.pen.unwrap_or(self.color),
+        }
+    }
+    /// The ink the toolbar marks for a box: its next letters', else its own.
+    pub fn shown_ink(&self) -> Option<[u8; 3]> {
+        self.letters.pen.or(self.ink)
+    }
+    /// A panel's text ink: the selected letters and the next ones; `None`, the automatic
+    /// black or white, goes back to every letter.
+    pub fn set_ink(&mut self, ink: Option<[u8; 3]>) {
+        let (a, b) = self.selection();
+        if ink.is_none() {
+            self.ink = None;
+            self.letters.clear();
+        } else if self.letters.choose(a..b, ink) {
+            self.ink = ink;
+        }
     }
     fn delete(&mut self, forward: bool) {
         if self.caret == self.anchor {
@@ -356,6 +395,7 @@ impl TextField {
                     return FieldKey::Edited;
                 };
                 (self.text, self.caret, self.anchor) = (text, caret, anchor);
+                self.letters.follow(self.text.as_bytes(), self.caret);
             }
             _ => return FieldKey::Ignored,
         }
@@ -451,24 +491,35 @@ impl TextField {
     pub fn commit(self, capture: &mut Capture, extent: Point) {
         let size = self.size();
         let extent = kept_block(&self.text, self.label, extent, size, self.height);
+        let spans = self.letters.spans(&self.text, Units::Utf8);
+        let letters = self.text.chars().count();
+        let (colors, color, ink) = if self.label.is_some() {
+            let (ink, spans) = settle(spans, letters, self.ink);
+            (spans, self.color, ink.or(self.ink))
+        } else {
+            let (color, spans) = settle(spans, letters, Some(self.color));
+            (spans, color.unwrap_or(self.color), self.ink)
+        };
         if let Some(id) = self.object {
             capture.editor.update_text(
                 id,
                 self.text,
                 TextSpec::measured(extent)
-                    .color(self.color)
+                    .color(color)
                     .size(size)
-                    .ink(self.ink),
+                    .ink(ink)
+                    .colors(colors),
             );
             capture.select_committed_text(id);
         } else if let Some(id) = capture.editor.add_text(
             self.position,
             self.text,
             TextSpec::measured(extent)
-                .color(self.color)
+                .color(color)
                 .size(size)
                 .label(self.label)
-                .ink(self.ink),
+                .ink(ink)
+                .colors(colors),
         ) {
             capture.select_committed_text(id);
         }
@@ -487,6 +538,9 @@ impl TextField {
         composed.caret = a + self.preedit.len();
         composed.anchor = composed.caret;
         composed.preedit.clear();
+        composed
+            .letters
+            .follow(composed.text.as_bytes(), composed.caret);
         composed.draw_marked(canvas, caret, scale, Some(a..composed.caret))
     }
     /// `draw`, with the bytes of `underline` underlined.
@@ -520,10 +574,8 @@ impl TextField {
             let (line_start, line_end) = (line.start, line.end);
             let top = self.position.y + row as f64 * line_height;
             let left = self.position.x + self.indent(&lines, row, block.x, &mut measure);
-            drawn.push((
-                Point { x: left, y: top },
-                self.text[line.clone()].trim_end(),
-            ));
+            let shown = self.text[line.clone()].trim_end().len();
+            drawn.push((Point { x: left, y: top }, line_start..line_start + shown));
             let x_at = |offset: usize, measure: &mut dyn FnMut(&str) -> Point| {
                 left + measure(&self.text[line_start..offset]).x
             };
@@ -578,12 +630,35 @@ impl TextField {
                     canvas.fill_rect(r, SELECTION)?;
                 }
             }
-            for &(min, line) in &drawn {
-                let bounds = Rect {
-                    min,
-                    max: min + Point { x: 1e6, y: 1e6 },
-                };
-                canvas.annotation_text(line, bounds, size, Ink::solid(ink))?;
+            // Each line piece by piece, each piece in its letters' colour.
+            let lettered = letters::spans_of(self.letters.unit_colors());
+            for (min, line) in &drawn {
+                let mut pieces = Vec::new();
+                let mut reached = line.start;
+                for span in &lettered {
+                    let (from, to) = (span.start.max(line.start), span.end.min(line.end));
+                    if from < to {
+                        if reached < from {
+                            pieces.push((reached..from, ink));
+                        }
+                        pieces.push((from..to, span.color));
+                        reached = to;
+                    }
+                }
+                if reached < line.end {
+                    pieces.push((reached..line.end, ink));
+                }
+                for (piece, color) in pieces {
+                    let before = canvas
+                        .measure_annotation_text(&self.text[line.start..piece.start], size)?
+                        .x;
+                    let at = *min + Point { x: before, y: 0. };
+                    let bounds = Rect {
+                        min: at,
+                        max: at + Point { x: 1e6, y: 1e6 },
+                    };
+                    canvas.annotation_text(&self.text[piece], bounds, size, Ink::solid(color))?;
+                }
             }
             for &(from, to, y) in &underlines {
                 let (a, b) = (Point { x: from, y }, Point { x: to, y });
@@ -642,6 +717,7 @@ fn nearest_offset(line: &str, x: f64, measure: &mut impl FnMut(&str) -> Point) -
 mod tests {
     use super::*;
     use crate::Image;
+    use shotoshot_core::ColorSpan;
 
     /// Monospace stand-in: 10 px per char, 20 px lines.
     fn measure(s: &str) -> Point {
@@ -897,5 +973,104 @@ mod tests {
         f.insert("日本");
         assert_eq!(f.text(), "ab日本");
         assert_eq!(underlines(&f), 0);
+    }
+
+    fn committed(f: TextField) -> (String, [u8; 3], Vec<ColorSpan>) {
+        let mut capture = Capture::new(Image::solid(400, 300, [0; 4]));
+        f.commit(&mut capture, Point { x: 100., y: 20. });
+        match &capture.editor.objects()[0] {
+            Object {
+                shape: Shape::Text { text, colors, .. },
+                style,
+                ..
+            } => (text.clone(), style.color, colors.clone()),
+            _ => unreachable!(),
+        }
+    }
+    const RED: [u8; 3] = [237, 79, 92];
+    const BLUE: [u8; 3] = [80, 153, 244];
+    #[test]
+    fn a_colour_chosen_while_typing_paints_only_the_next_letters() {
+        let mut f = field("");
+        f.set_color(RED);
+        f.insert("Hi ");
+        assert_eq!(f.shown_color(), RED);
+        f.set_color(BLUE);
+        assert_eq!(
+            f.shown_color(),
+            BLUE,
+            "the toolbar shows the next letters' colour"
+        );
+        f.insert("you");
+        let (text, color, colors) = committed(f);
+        assert_eq!(text, "Hi you");
+        assert_eq!(color, RED, "the first colour stays the text's own");
+        assert_eq!(
+            colors,
+            [ColorSpan {
+                start: 3,
+                end: 6,
+                color: BLUE
+            }]
+        );
+    }
+    #[test]
+    fn selected_letters_take_the_colour_and_one_colour_settles_whole() {
+        let mut f = field("été");
+        f.anchor = 0;
+        f.caret = "é".len();
+        f.set_color(BLUE);
+        let (_, _, colors) = committed(f);
+        assert_eq!(
+            colors,
+            [ColorSpan {
+                start: 0,
+                end: 1,
+                color: BLUE
+            }],
+            "spans count letters, not bytes"
+        );
+        let mut whole = field("abc");
+        whole.select_all();
+        whole.set_color(BLUE);
+        let (_, color, colors) = committed(whole);
+        assert_eq!(color, BLUE);
+        assert!(colors.is_empty(), "a text of one colour keeps no span");
+    }
+    #[test]
+    fn reopened_letters_keep_their_colours_through_an_edit() {
+        let mut capture = Capture::new(Image::solid(400, 300, [0; 4]));
+        let at = Point { x: 50., y: 60. };
+        capture.editor.add_text(
+            at,
+            "ab".into(),
+            TextSpec::measured(Point { x: 20., y: 20. })
+                .color(RED)
+                .colors(vec![ColorSpan {
+                    start: 1,
+                    end: 2,
+                    color: BLUE,
+                }]),
+        );
+        let mut f = TextField::open(&capture, Point { x: 52., y: 62. });
+        assert_eq!(f.text(), "ab");
+        f.caret = 0;
+        f.anchor = 0;
+        f.insert("x");
+        f.commit(&mut capture, Point { x: 30., y: 20. });
+        match &capture.editor.objects()[0].shape {
+            Shape::Text { text, colors, .. } => {
+                assert_eq!(text, "xab");
+                assert_eq!(
+                    colors,
+                    &[ColorSpan {
+                        start: 2,
+                        end: 3,
+                        color: BLUE
+                    }]
+                );
+            }
+            _ => unreachable!(),
+        }
     }
 }

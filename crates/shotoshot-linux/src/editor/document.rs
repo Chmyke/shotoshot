@@ -176,7 +176,7 @@ impl Editor {
         let said = |output: &std::process::Output, placement: &str| {
             output.status.success() && String::from_utf8_lossy(&output.stdout).contains(placement)
         };
-        let (path, _) = self.save(true, Some(out))?;
+        let (path, _) = self.save_numbered(true, out)?;
         if !said(&probe(&path)?, "placement: monitor") {
             return Err("the reopened document did not fill its monitor, save and leave".into());
         }

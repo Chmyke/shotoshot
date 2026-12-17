@@ -96,6 +96,7 @@ pub(in crate::shoto) fn sample() -> Scene {
                     extent: pair(120.5, 64.),
                     label: None,
                     ink: None,
+                    colors: Vec::new(),
                 },
             ),
         ],
@@ -344,6 +345,7 @@ fn labelled() -> Scene {
         extent,
         label: Some(label),
         ink: None,
+        colors: Vec::new(),
     };
     Scene {
         background: Vec::new(),
@@ -751,6 +753,7 @@ fn emptied() -> Scene {
             extent: pair(150., 90.5),
             label: Some(Label::Wrap(150.)),
             ink: None,
+            colors: Vec::new(),
         },
     ));
     scene.last_id = 5;
@@ -867,4 +870,80 @@ fn an_invalid_scene_is_recognised_before_it_is_written() {
         change(&mut scene);
         assert!(!scene.valid());
     }
+}
+/// "Hi you" with "you" in blue and the "i" in red, on a plain text.
+fn lettered() -> Scene {
+    Scene {
+        objects: vec![object(
+            1,
+            0.,
+            [28, 31, 40],
+            3.,
+            Shape::Text {
+                position: pair(40., 50.),
+                text: "Hi you".into(),
+                size: 24.,
+                extent: pair(70., 29.),
+                label: None,
+                ink: None,
+                colors: vec![
+                    crate::ColorSpan {
+                        start: 1,
+                        end: 2,
+                        color: [237, 79, 92],
+                    },
+                    crate::ColorSpan {
+                        start: 3,
+                        end: 6,
+                        color: [80, 153, 244],
+                    },
+                ],
+            },
+        )],
+        last_id: 1,
+        background: vec![Paint::solid([28, 31, 40])],
+        ..sample()
+    }
+}
+const VERSION_10: &str = "frame 1920 1080
+origin -1920 0
+region 100.5 200 900 700.25
+last 1
+background 1c1f28
+object id=1 kind=text color=1c1f28 width=3 rotation=0 at=40,50 size=24 extent=70,29 colors=1-2:ed4f5c;3-6:5099f4 text=486920796f75
+";
+#[test]
+fn version_10_text_is_frozen() {
+    let scene = lettered();
+    assert_eq!(scene.version(), 10);
+    assert_eq!(scene.encode(), VERSION_10);
+    assert_eq!(decode(VERSION_10, 10), Some(scene));
+    assert_eq!(
+        decode(VERSION_9, 10),
+        Some(filled_loop()),
+        "version 10 reads 9"
+    );
+    for version in 1..10 {
+        assert_eq!(decode(VERSION_10, version), None, "version {version}");
+    }
+}
+#[test]
+fn letter_colours_not_fully_understood_are_refused() {
+    for damaged in [
+        "colors=1-3:ed4f5c;2-6:5099f4",
+        "colors=1-2:ed4f5c;3-7:5099f4",
+        "colors=2-1:ed4f5c",
+        "colors=1-2:ed4f5",
+        "colors=1-2",
+        "colors=+1-2:ed4f5c",
+        "colors=",
+    ] {
+        let text = VERSION_10.replacen("colors=1-2:ed4f5c;3-6:5099f4", damaged, 1);
+        assert_eq!(decode(&text, 10), None, "{damaged}");
+    }
+    let mut stray = lettered();
+    if let Shape::Text { text, .. } = &mut stray.objects[0].shape {
+        *text = "Hi".into();
+    }
+    assert!(!stray.valid(), "spans past the text are never written");
 }

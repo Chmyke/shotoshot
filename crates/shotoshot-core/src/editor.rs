@@ -31,6 +31,11 @@ pub enum Tool {
 }
 /// The eraser's diameter at 100 % until the wheel changes it, in pixels.
 pub const ERASER_SIZE: f64 = 14.;
+/// Side of the square a click of the blur leaves, per pixel of the chosen width: at the
+/// default 3 it covers a line of about 20 px text, as `BLUR_RADIUS` was set on.
+pub const DOT_BLUR_PER_WIDTH: f64 = 8.;
+/// Smallest side of that square, so a thin width still hides something.
+pub const DOT_BLUR_MIN: f64 = 16.;
 /// How close to its chord, in interface pixels, a dragged middle makes a curve straight.
 const BEND_SNAP: f64 = 8.;
 #[derive(Clone, Copy, Debug, Default)]

@@ -104,12 +104,12 @@ impl Session {
 
     /// The open text field's ink on its panel (`Some(None)`: automatic), `None` without one.
     pub(crate) fn field_ink(&self) -> Option<Option<[u8; 3]>> {
-        self.native.text.as_ref().map(|t| t.ink)
+        self.native.text.as_ref().map(TextInput::shown_ink)
     }
     /// The colour the toolbar marks: see `Capture::toolbar_color`.
     pub(crate) fn toolbar_color(&self) -> [u8; 3] {
         self.capture
-            .toolbar_color(self.native.text.as_ref().map(|t| t.color))
+            .toolbar_color(self.native.text.as_ref().map(TextInput::shown_color))
     }
 
     fn draw_pointer_feedback<C: Canvas<Error = Error>>(&self, canvas: &mut C) -> Result<()> {

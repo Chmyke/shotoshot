@@ -21,6 +21,7 @@ fn exported_rotated_text_matches_quarter_turn_pixels_and_crop_translation() {
             extent: Point { x: 100., y: 40. },
             label: None,
             ink: None,
+            colors: Vec::new(),
         },
     };
     let crop = Rect {

@@ -65,7 +65,8 @@ impl Scene {
     /// or a coat spares a shape, 3 once a text sits on a panel, 4 once an arrow or a line
     /// bends, 5 once a panel's text has an ink of its own, 6 once an arrow is an elbow, 7 once
     /// a zone is blurred, 8 once a box is left empty, 9 once a pen loop is filled or spared
-    /// by a coat, so simpler files still open in an earlier Shotoshot.
+    /// by a coat, 10 once letters of a text have a colour of their own, so simpler files
+    /// still open in an earlier Shotoshot.
     pub fn version(&self) -> u32 {
         let plain = |coats: &[Paint]| coats.len() <= 1 && coats.iter().all(|c| c.walls.is_empty());
         let labelled = |o: &Object| matches!(o.shape, Shape::Text { label: Some(_), .. });
@@ -79,7 +80,12 @@ impl Scene {
                 .any(|o| o.id == *id && matches!(o.shape, Shape::Stroke { .. }))
         };
         let pen_loop = |o: &Object| matches!(o.shape, Shape::Stroke { .. }) && !o.fill.is_empty();
-        if self.objects.iter().any(pen_loop) || self.coats().any(|c| c.walls.iter().any(pen)) {
+        let lettered =
+            |o: &Object| matches!(&o.shape, Shape::Text { colors, .. } if !colors.is_empty());
+        if self.objects.iter().any(lettered) {
+            10
+        } else if self.objects.iter().any(pen_loop) || self.coats().any(|c| c.walls.iter().any(pen))
+        {
             9
         } else if self.objects.iter().any(empty) {
             8
@@ -195,8 +201,10 @@ fn object_valid(object: &Object, points: &mut usize) -> bool {
                 extent,
                 label,
                 ink,
+                colors,
             } => {
                 (label.is_some() || ink.is_none())
+                    && crate::letters::spans_valid(colors, text.chars().count())
                     && label
                         .and_then(Label::wrap)
                         .is_none_or(|w| w.is_finite() && w > 0.)
@@ -289,6 +297,7 @@ fn encode_object(out: &mut String, object: &Object) -> std::fmt::Result {
             extent,
             label,
             ink,
+            colors,
         } => {
             write!(
                 out,
@@ -302,6 +311,15 @@ fn encode_object(out: &mut String, object: &Object) -> std::fmt::Result {
             }
             if let Some([r, g, b]) = ink {
                 write!(out, " ink={r:02x}{g:02x}{b:02x}")?;
+            }
+            for (i, span) in colors.iter().enumerate() {
+                let [r, g, b] = span.color;
+                let lead = if i == 0 { " colors=" } else { ";" };
+                write!(
+                    out,
+                    "{lead}{}-{}:{r:02x}{g:02x}{b:02x}",
+                    span.start, span.end
+                )?;
             }
             out.push_str(" text=");
             for byte in text.bytes() {
@@ -438,6 +456,22 @@ fn list<'a>(
     *points += text.chars().filter(|c| *c == separator).count() + 1;
     (*points <= MAX_POINTS).then(|| text.split(separator))
 }
+/// `start-end:rrggbb`, letters of a text in a colour of their own.
+fn color_span(text: &str) -> Option<crate::ColorSpan> {
+    let (range, color) = text.split_once(':')?;
+    let (start, end) = range.split_once('-')?;
+    let whole = |t: &str| {
+        t.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| t.parse().ok())
+            .flatten()
+    };
+    Some(crate::ColorSpan {
+        start: whole(start)?,
+        end: whole(end)?,
+        color: hex(color)?.try_into().ok()?,
+    })
+}
 /// Bytes written as pairs of hexadecimal digits.
 fn hex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -543,9 +577,19 @@ fn decode_object(line: &str, version: u32, points: &mut usize) -> Option<Object>
                 Some(text) => Some(hex(text)?.try_into().ok()?),
                 None => None,
             };
+            let colors = match f.take("colors") {
+                Some(_) if version < 10 => return None,
+                Some(list_text) => list(list_text, ';', points)?
+                    .map(color_span)
+                    .collect::<Option<Vec<_>>>()?,
+                None => Vec::new(),
+            };
             let text =
                 String::from_utf8(hex(f.take("text").filter(|t| t.len() <= 2 * MAX_TEXT)?)?)
                     .ok()?;
+            if !crate::letters::spans_valid(&colors, text.chars().count()) {
+                return None;
+            }
             if version < 8 && text.trim().is_empty() {
                 return None;
             }
@@ -556,6 +600,7 @@ fn decode_object(line: &str, version: u32, points: &mut usize) -> Option<Object>
                 label,
                 ink,
                 text,
+                colors,
             }
         }
         _ => return None,

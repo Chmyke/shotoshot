@@ -90,7 +90,7 @@ pub trait Store: Sized {
     /// Remembers whether the mini toolbar was left unfolded, preserving current preferences.
     fn save_toolbar_unfolded(unfolded: bool) -> std::result::Result<(), String>;
     /// Remembers where and in which format the editor last saved.
-    fn save_destination(folder: &Path, format: SaveFormat) -> std::result::Result<(), String>;
+    fn save_destination(destination: Destination) -> std::result::Result<(), String>;
     fn save_folder(&self) -> Result<PathBuf>;
 }
 impl Store for Settings {
@@ -138,10 +138,10 @@ impl Store for Settings {
         let path = Self::path().map_err(|e| e.to_string())?;
         Self::save_toolbar_unfolded_to(&path, unfolded, replace)
     }
-    fn save_destination(folder: &Path, format: SaveFormat) -> std::result::Result<(), String> {
+    fn save_destination(destination: Destination) -> std::result::Result<(), String> {
         let _lock = SettingsLock::acquire()?;
         let path = Self::path().map_err(|e| e.to_string())?;
-        Self::save_editor_to(&path, None, None, None, Some((folder, format)), replace)
+        Self::save_editor_to(&path, None, None, None, Some(destination), replace)
     }
     fn save_folder(&self) -> Result<PathBuf> {
         if self.folder.is_dir() {

@@ -57,6 +57,8 @@ pub enum Shape {
         /// The ink a panel's text was given; `None` keeps the black or white that contrasts
         /// with the panel (`label_ink`). Meaningless without a panel.
         ink: Option<[u8; 3]>,
+        /// Letters in a colour of their own, over the text's ink (`crate::letters`).
+        colors: Vec<crate::ColorSpan>,
     },
     /// A zone of the capture made unreadable (`blur`): its strength, the shuffle radius in
     /// pixels, is `style.width`; its colour means nothing. Never turned: it covers whole

@@ -35,7 +35,19 @@ impl Editor {
         };
         let before = self.objects.clone();
         match change {
-            FillChange::Ink { index, color } => self.objects[index].style.color = color,
+            FillChange::Ink { index, color } => {
+                let o = &mut self.objects[index];
+                o.style.color = color;
+                // The bucket recolours a plain text whole.
+                if let Shape::Text {
+                    label: None,
+                    colors,
+                    ..
+                } = &mut o.shape
+                {
+                    colors.clear();
+                }
+            }
             FillChange::Pour {
                 zone: Some(index),
                 coat,

@@ -102,12 +102,12 @@ impl Host for Native {
     }
     fn set_text_color(&mut self, rgb: [u8; 3]) {
         if let Some(field) = &mut self.field {
-            field.color = rgb;
+            field.set_color(rgb);
         }
     }
     fn set_text_ink(&mut self, ink: Option<[u8; 3]>) {
         if let Some(field) = &mut self.field {
-            field.ink = ink;
+            field.set_ink(ink);
         }
     }
     fn cancel_text_drag(&mut self) -> bool {
@@ -274,14 +274,11 @@ struct Pixels {
 
 /// What leaves once the window is off screen (`Editor::leave`).
 enum Output {
-    /// Save (Ctrl+S) on a reopened document: written back into its file, as on Windows.
-    Rewrite,
-    /// Any other save asks where, in the desktop's file chooser, as Windows does. `other`
-    /// (Ctrl+Shift+S) matters only without a chooser, where the save takes the default
-    /// folder: the capture as an editable document, a document as a PNG.
-    Choose {
-        other: bool,
-    },
+    /// Ctrl+S, without asking, as on Windows (`Editor::quick_save`).
+    Quick,
+    /// The button and Ctrl+Shift+S ask where, in the desktop's file chooser, as Windows does.
+    /// Without a chooser, the save is the one of Ctrl+S.
+    Choose,
     Copy(Image),
 }
 
@@ -707,8 +704,8 @@ impl Editor {
     fn settle(&mut self, now: Instant) {
         let current = self
             .capture
-            .toolbar_color(self.native.field.as_ref().map(|f| f.color));
-        let field_ink = self.native.field.as_ref().map(|f| f.ink);
+            .toolbar_color(self.native.field.as_ref().map(TextField::shown_color));
+        let field_ink = self.native.field.as_ref().map(TextField::shown_ink);
         self.capture.observe_toolbar(current, field_ink, now);
         self.native.layout_badge(&mut self.capture);
     }
@@ -871,17 +868,15 @@ impl Editor {
             return;
         }
         match action {
-            Action::Save | Action::SaveAs => {
+            Action::Save | Action::QuickSave => {
                 if self.capture.region.is_none() {
                     let refused = failure::visible(Text::new(Key::ErrorNoRegion));
                     return self.report(event_loop, refused.into());
                 }
-                let output = if self.document.is_some() && action == Action::Save {
-                    Output::Rewrite
+                let output = if action == Action::Save {
+                    Output::Choose
                 } else {
-                    Output::Choose {
-                        other: action == Action::SaveAs,
-                    }
+                    Output::Quick
                 };
                 self.leave(output, event_loop);
             }
@@ -968,7 +963,7 @@ impl Editor {
     fn leave(&mut self, output: Output, event_loop: &ActiveEventLoop) {
         // A file chooser needs the window gone, in the diagnostic too.
         let goes_on = matches!(self.diagnostic, Some(Diagnostic::Capture { .. }))
-            && !matches!(output, Output::Choose { .. });
+            && !matches!(output, Output::Choose);
         if goes_on || self.window.is_none() {
             let delivered = self.deliver(output);
             return self.left(delivered, None, event_loop);
@@ -997,8 +992,7 @@ impl Editor {
     /// be asked is written without asking: there is no file chooser.
     fn deliver(&mut self, output: Output) -> Result<String, Box<dyn Error>> {
         Ok(match output {
-            Output::Rewrite => confirmation(self.save(false, None)?),
-            Output::Choose { other } => confirmation(self.save(other, None)?),
+            Output::Quick | Output::Choose => confirmation(self.quick_save()?),
             Output::Copy(image) => {
                 clipboard::copy_image(&image)?;
                 tr(Key::NoticeCopied).to_owned()
@@ -1008,7 +1002,7 @@ impl Editor {
     /// The hidden window's turn: writes or copies, or for a save asks the desktop's file
     /// chooser where and waits for it without blocking the loop.
     fn settle_hidden(&mut self, mut hidden: Hidden, event_loop: &ActiveEventLoop) {
-        let Output::Choose { other } = hidden.output else {
+        let Output::Choose = hidden.output else {
             event_loop.set_control_flow(ControlFlow::Wait);
             let delivered = self.deliver(hidden.output);
             return self.left(delivered, Some(hidden.restore), event_loop);
@@ -1017,12 +1011,7 @@ impl Editor {
         if hidden.chooser.is_none() {
             let Ok(proposal) = save_as::propose(&self.save_folder()) else {
                 // An unreadable folder: the save without a chooser says what fails.
-                return self.chosen(
-                    save_as::Answer::Unavailable,
-                    other,
-                    hidden.restore,
-                    event_loop,
-                );
+                return self.chosen(save_as::Answer::Unavailable, hidden.restore, event_loop);
             };
             let (sent, received) = mpsc::channel();
             let proxy = self.proxy.clone();
@@ -1051,7 +1040,7 @@ impl Editor {
             }
         }
         match answer.or_else(|| chooser.waiting.verdict(now)) {
-            Some(answer) => self.chosen(answer, other, hidden.restore, event_loop),
+            Some(answer) => self.chosen(answer, hidden.restore, event_loop),
             None => {
                 let deadline = chooser.waiting.deadline();
                 self.hidden = Some(hidden);
@@ -1064,7 +1053,6 @@ impl Editor {
     fn chosen(
         &mut self,
         answer: save_as::Answer,
-        other: bool,
         restore: WindowAttributes,
         event_loop: &ActiveEventLoop,
     ) {
@@ -1077,7 +1065,7 @@ impl Editor {
                 return;
             }
             save_as::Answer::Chosen(path, listed) => self.save_at(&path, listed),
-            save_as::Answer::Unavailable => self.deliver(Output::Choose { other }),
+            save_as::Answer::Unavailable => self.deliver(Output::Choose),
         };
         self.left(delivered, Some(restore), event_loop);
     }
@@ -1089,10 +1077,11 @@ impl Editor {
         let bytes = self.bytes(editable)?;
         let numbered = shotoshot_ui::capture_name::number(path).is_some();
         let path = files::save_at(&bytes, path, numbered)?;
+        self.settings.save_editable = editable;
         if let Some(folder) = path.parent() {
             self.settings.folder = folder.to_path_buf();
             if self.persist
-                && let Err(error) = settings::save_destination(folder)
+                && let Err(error) = settings::save_destination(folder, editable)
             {
                 let unsaved = Text::with(Key::ErrorSettingsUnsaved, &[("detail", &error)]);
                 notice::report(unsaved.as_str());
@@ -1125,29 +1114,25 @@ impl Editor {
             }
         }
     }
-    /// Saves without asking: Save on a reopened document back into its file; otherwise the
-    /// next "NNN" in `folder` (the save folder when `None`), a PNG, or with `other`
-    /// (Ctrl+Shift+S) in the other format: the capture as an editable document, the document
-    /// as a PNG. What the diagnostic does, and a save where no file chooser answers. Returns
-    /// the file written and whether it is editable.
-    fn save(
+    /// Ctrl+S, and a save where no file chooser answers, as on Windows: a reopened document
+    /// back into its file, otherwise the next "NNN" of the save folder in the type the last
+    /// save wrote. Returns the file written and whether it is editable.
+    fn quick_save(&mut self) -> Result<(PathBuf, bool), Box<dyn Error>> {
+        if let Some(path) = self.document.as_ref().map(|d| d.path.clone()) {
+            files::replace(&self.bytes(true)?, &path)?;
+            return Ok((path, true));
+        }
+        let folder = self.save_folder();
+        self.save_numbered(self.settings.save_editable, &folder)
+    }
+    /// The next "NNN" in `folder`, an editable document or a PNG.
+    fn save_numbered(
         &mut self,
-        other: bool,
-        folder: Option<&Path>,
+        editable: bool,
+        folder: &Path,
     ) -> Result<(PathBuf, bool), Box<dyn Error>> {
-        let editable = self.document.is_some() != other;
         let bytes = self.bytes(editable)?;
-        let path = match &self.document {
-            Some(document) if !other => {
-                files::replace(&bytes, &document.path)?;
-                document.path.clone()
-            }
-            _ => {
-                let folder = folder.map_or_else(|| self.save_folder(), Path::to_path_buf);
-                files::save_numbered(&bytes, &folder, editable)?
-            }
-        };
-        Ok((path, editable))
+        Ok((files::save_numbered(&bytes, folder, editable)?, editable))
     }
     /// The file of the capture: an editable document, or the flattened PNG.
     fn bytes(&mut self, editable: bool) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -1305,7 +1290,7 @@ impl Editor {
             None => return Ok(()),
             Some(Diagnostic::Document) => {
                 document::move_first_object(&mut self.capture)?;
-                self.run(Action::Save, event_loop);
+                self.run(Action::QuickSave, event_loop);
                 return Ok(());
             }
             Some(Diagnostic::Capture { out, step, .. }) => (out.clone(), *step),
@@ -1432,7 +1417,7 @@ impl Editor {
                 }
                 self.native.finish_text(&mut self.capture, true);
                 self.still_moves(at(0.3, 0.6))?;
-                let (saved, _) = self.save(false, Some(&out))?;
+                let (saved, _) = self.save_numbered(false, &out)?;
                 println!(
                     "editor: {} objects, saved {}, export {}x{}",
                     self.capture.editor.objects().len(),
@@ -1757,8 +1742,8 @@ impl ApplicationHandler for Editor {
         let now = Instant::now();
         let current = self
             .capture
-            .toolbar_color(self.native.field.as_ref().map(|f| f.color));
-        let field_ink = self.native.field.as_ref().map(|f| f.ink);
+            .toolbar_color(self.native.field.as_ref().map(TextField::shown_color));
+        let field_ink = self.native.field.as_ref().map(TextField::shown_ink);
         self.capture.observe_toolbar(current, field_ink, now);
         let animation = self
             .capture

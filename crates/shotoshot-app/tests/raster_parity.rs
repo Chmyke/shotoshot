@@ -568,6 +568,7 @@ fn both_renderers_set_annotation_text_in_the_same_embedded_face() {
             extent,
             label: None,
             ink: None,
+            colors: Vec::new(),
         },
     };
     let objects = std::slice::from_ref(&object);
@@ -613,6 +614,7 @@ fn both_renderers_set_a_label_on_the_same_panel_and_lines() {
             extent,
             label: Some(Label::Wrap(width as f64)),
             ink: None,
+            colors: Vec::new(),
         },
     };
     let objects = std::slice::from_ref(&object);
@@ -709,6 +711,7 @@ fn both_renderers_draw_an_empty_box_at_its_drawn_size() {
             extent: kept_block("", label, line, size as f64, 80.),
             label,
             ink: None,
+            colors: Vec::new(),
         },
     };
     let image = Image::solid(300, 200, [0, 0, 0, 255]);
@@ -740,4 +743,157 @@ fn both_renderers_draw_an_empty_box_at_its_drawn_size() {
             "Direct2D {direct:?}, portable {raster:?}"
         );
     }
+}
+
+#[test]
+fn both_renderers_draw_a_clicked_dot_as_a_round_disc() {
+    let _com = ComApartment::new().unwrap();
+    let image = Image::solid(120, 80, [255; 4]);
+    let crop = Rect::new(Point::default(), Point { x: 120., y: 80. }).unwrap();
+    let mut e = Editor::default();
+    for (tool, x) in [(Tool::Pen, 30.), (Tool::Highlight, 85.)] {
+        e.tool = tool;
+        e.style = Style {
+            color: [255, 0, 0],
+            width: 10.,
+        };
+        e.begin(Point { x, y: 40. }, Modifiers::default());
+        e.finish();
+    }
+    let objects = e.objects().to_vec();
+    assert_eq!(objects.len(), 2, "both clicks leave a dot");
+    for output in [
+        Renderer::new()
+            .unwrap()
+            .export(&image, &[], &objects, crop)
+            .unwrap(),
+        Raster::new().export(&image, &[], &objects, crop).unwrap(),
+    ] {
+        let bgr = |x: usize, y: usize| {
+            let i = (y * 120 + x) * 4;
+            [output.pixels[i], output.pixels[i + 1], output.pixels[i + 2]]
+        };
+        assert_eq!(bgr(30, 40), [0, 0, 255], "pen dot centre");
+        assert_eq!(bgr(30, 36), [0, 0, 255], "pen dot, within its radius");
+        assert_eq!(bgr(30, 47), [255; 3], "pen dot, beyond its radius");
+        assert_eq!(bgr(35, 45), [255; 3], "pen dot is round, not square");
+        // The highlighter is five times wider and see-through.
+        let tinted = bgr(85, 40);
+        assert!(
+            tinted[2] == 255 && tinted[0] < 230,
+            "highlighter dot {tinted:?}"
+        );
+        assert_eq!(bgr(85, 70), [255; 3], "highlighter dot, beyond its radius");
+    }
+}
+
+/// Bounds of the pixels close to `rgb` in a BGRA image.
+fn colour_bounds(image: &Image, rgb: [u8; 3]) -> [u32; 4] {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..image.height {
+        for x in 0..image.width {
+            let i = ((y * image.width + x) * 4) as usize;
+            let p = [image.pixels[i + 2], image.pixels[i + 1], image.pixels[i]];
+            if p.iter().zip(rgb).all(|(&a, b)| a.abs_diff(b) < 40) {
+                (left, top) = (left.min(x), top.min(y));
+                (right, bottom) = (right.max(x), bottom.max(y));
+            }
+        }
+    }
+    [left, top, right, bottom]
+}
+
+#[test]
+fn both_renderers_colour_the_same_letters() {
+    let _com = ComApartment::new().unwrap();
+    let native = Renderer::new().unwrap();
+    let mut portable = Raster::new();
+    let (red, blue) = ([220, 20, 20], [20, 40, 220]);
+    // "HHHH" then "WWWW" on a second line: one red pair on each, one blue pair.
+    let colors = vec![
+        ColorSpan {
+            start: 2,
+            end: 4,
+            color: red,
+        },
+        ColorSpan {
+            start: 5,
+            end: 7,
+            color: blue,
+        },
+    ];
+    let (text, size) = ("HHHH\nWWWW", 32.);
+    let image = Image::solid(420, 300, [255; 4]);
+    let crop = Rect::new(Point::default(), Point { x: 420., y: 300. }).unwrap();
+    let plain = Object {
+        rotation: 0.,
+        fill: Vec::new(),
+        id: 1,
+        style: Style {
+            color: [0, 0, 0],
+            width: 2.,
+        },
+        shape: Shape::Text {
+            position: Point { x: 24., y: 20. },
+            text: text.into(),
+            size,
+            extent: native.measure_annotation_text(text, size as f32).unwrap(),
+            label: None,
+            ink: None,
+            colors: colors.clone(),
+        },
+    };
+    // The same letters on a white box with black ink, further down.
+    let mut boxed = plain.clone();
+    boxed.id = 2;
+    boxed.style.color = [255, 255, 255];
+    if let Shape::Text {
+        position,
+        label,
+        ink,
+        colors,
+        ..
+    } = &mut boxed.shape
+    {
+        *position = Point { x: 24., y: 150. };
+        *label = Some(Label::Fit);
+        *ink = Some([0, 0, 0]);
+        colors[1].color = [20, 160, 40];
+    }
+    let objects = [plain, boxed];
+    let direct = native.export(&image, &[], &objects, crop).unwrap();
+    let raster = portable.export(&image, &[], &objects, crop).unwrap();
+    if let Ok(dir) = std::env::var("PARITY_DUMP") {
+        save_png(
+            &direct,
+            std::path::Path::new(&dir).join("letters-d2d.png").as_path(),
+        )
+        .unwrap();
+        save_png(
+            &raster,
+            std::path::Path::new(&dir)
+                .join("letters-raster.png")
+                .as_path(),
+        )
+        .unwrap();
+    }
+    for (rgb, name) in [
+        ([0, 0, 0], "black"),
+        (red, "red"),
+        (blue, "blue"),
+        ([20, 160, 40], "green"),
+    ] {
+        let (a, b) = (colour_bounds(&direct, rgb), colour_bounds(&raster, rgb));
+        assert!(a[0] < a[2], "Direct2D draws no {name} letter");
+        for (x, y) in a.into_iter().zip(b) {
+            assert!(x.abs_diff(y) <= 3, "{name} letters: {a:?} against {b:?}");
+        }
+    }
+    // Red sits on both texts, right of the black "HH"; blue only on the plain one.
+    let r = colour_bounds(&direct, red);
+    assert!(r[1] < 60 && r[3] > 150, "red on both texts {r:?}");
+    assert!(
+        colour_bounds(&direct, blue)[3] < 140,
+        "blue on the plain text only"
+    );
 }

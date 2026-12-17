@@ -2,6 +2,12 @@
 
 What changed in each version of Shotoshot, newest first.
 
+## 0.3.56 · 2026-12-17
+
+- Ctrl+S now saves without a single question: same folder, same type as last time, next number. The Save button always asks where and as what, so turning an editable image into a PNG is one click away.
+- A simple click with the pen or the highlighter leaves a dot, and a click with the blur hides a little square: no need to wiggle the mouse any more.
+- Text can now wear several colours: pick a new one while typing and only the next letters take it, or select a few letters and recolour just those.
+
 ## 0.3.55 · 2026-12-16
 
 - A left click on the Shotoshot icon next to the clock now takes a screenshot straight away; a right click opens the menu, with every option and the way to Settings.

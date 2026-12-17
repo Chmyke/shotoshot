@@ -881,14 +881,16 @@ impl App {
                 self.notify(Notice::Copied);
                 self.close_session(hwnd);
             }
-            Action::Save | Action::SaveAs => {
-                let saved = s.save(hwnd, &mut self.settings, action == Action::SaveAs)?;
+            Action::Save | Action::QuickSave => {
+                let saved = s.save(hwnd, &mut self.settings, action == Action::Save)?;
                 if saved != Saved::Cancelled {
                     if self.persist_preferences
-                        && let Err(error) = Settings::save_destination(
-                            &self.settings.folder,
-                            self.settings.save_format,
-                        )
+                        && let Err(error) =
+                            Settings::save_destination(crate::settings::Destination {
+                                folder: &self.settings.folder,
+                                format: self.settings.save_format,
+                                editable: self.settings.save_editable,
+                            })
                     {
                         report(hwnd, &crate::settings::unsaved(error));
                     }

@@ -28,7 +28,7 @@ const ENGLISH_HINTS: [&str; 41] = [
     "Redo · Ctrl+Y / Ctrl+Shift+Z",
     "Search with Google Lens · Ctrl+G",
     "Copy image · Ctrl+C",
-    "Save · Ctrl+S",
+    "Save · Ctrl+S / Ctrl+Shift+S",
     "Close · Esc",
     "Box color",
     "Text color · Right-click for automatic black or white",
@@ -352,8 +352,11 @@ fn circle_is_c_and_the_color_wheel_is_s() {
     assert_eq!(plain(67), Some(Action::Tool(Tool::Ellipse)));
     assert_eq!(plain(83), Some(Action::CustomColor));
     assert_eq!(plain(79), None, "O no longer selects a tool");
-    assert_eq!(shortcut_action(83, true, false, false), Some(Action::Save));
-    assert_eq!(shortcut_action(83, true, true, false), Some(Action::SaveAs));
+    assert_eq!(
+        shortcut_action(83, true, false, false),
+        Some(Action::QuickSave)
+    );
+    assert_eq!(shortcut_action(83, true, true, false), Some(Action::Save));
 }
 #[test]
 fn fill_is_g_beside_the_eyedropper_and_ctrl_g_still_searches() {

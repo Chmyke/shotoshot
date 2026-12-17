@@ -17,7 +17,7 @@ const TEXT_SIZE: f64 = 24.;
 /// What `Editor::add_text` and `Editor::update_text` give a text. A field left `None` takes,
 /// for a new text, the default (estimated extent, 24 px, the drawing colour, the automatic
 /// ink, no panel); for an edit, the text's own.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextSpec {
     /// The measured extent; `None` estimates it from the characters.
     pub extent: Option<Point>,
@@ -27,6 +27,8 @@ pub struct TextSpec {
     pub label: Option<Label>,
     /// A panel's text ink, `Some(None)` being the black or white that contrasts with it.
     pub ink: Option<Option<[u8; 3]>>,
+    /// Letters in a colour of their own; spans that do not fit the text are dropped.
+    pub colors: Option<Vec<ColorSpan>>,
 }
 impl TextSpec {
     /// A text of `extent`, as the host measured it.
@@ -57,6 +59,21 @@ impl TextSpec {
             ink: Some(ink),
             ..self
         }
+    }
+    pub fn colors(self, colors: Vec<ColorSpan>) -> Self {
+        Self {
+            colors: Some(colors),
+            ..self
+        }
+    }
+}
+
+/// `colors` when they fit `text`, else none: a text never carries spans past its letters.
+fn fitting(colors: Vec<ColorSpan>, text: &str) -> Vec<ColorSpan> {
+    if crate::letters::spans_valid(&colors, text.chars().count()) {
+        colors
+    } else {
+        Vec::new()
     }
 }
 
@@ -207,6 +224,7 @@ impl Editor {
         let extent = spec.extent.unwrap_or_else(|| estimated_extent(&text, size));
         let color = spec.color.unwrap_or(self.style.color);
         let (label, ink) = (spec.label, spec.ink.flatten());
+        let colors = fitting(spec.colors.unwrap_or_default(), &text);
         // A box stays when validated empty (`kept_block`); a bare text needs words.
         if (text.trim().is_empty() && label.is_none())
             || !position.finite()
@@ -235,6 +253,7 @@ impl Editor {
                 extent,
                 label,
                 ink: label.and(ink),
+                colors,
             },
             style: Style {
                 color,
@@ -267,6 +286,13 @@ impl Editor {
         }) else {
             return;
         };
+        let colors = spec.colors.or_else(|| {
+            own.map(|o| match &o.shape {
+                Shape::Text { colors, .. } => colors.clone(),
+                _ => Vec::new(),
+            })
+        });
+        let colors = fitting(colors.unwrap_or_default(), &text);
         let measured = spec
             .extent
             .unwrap_or_else(|| estimated_extent(&text, new_size));
@@ -287,6 +313,7 @@ impl Editor {
                 size,
                 label,
                 ink: own,
+                colors: own_colors,
                 ..
             } = &mut o.shape
         {
@@ -294,6 +321,7 @@ impl Editor {
             *size = new_size;
             *extent = measured;
             *own = label.and(ink);
+            *own_colors = colors;
             o.style.color = color;
         }
         self.commit(before);
@@ -454,6 +482,15 @@ impl Editor {
         for o in &mut self.objects {
             if self.selected.contains(&o.id) && !o.is_blur() {
                 o.style.color = color;
+                // A plain text takes the colour whole; a panel keeps its letters' inks.
+                if let Shape::Text {
+                    label: None,
+                    colors,
+                    ..
+                } = &mut o.shape
+                {
+                    colors.clear();
+                }
             }
         }
         self.commit(before);
@@ -471,10 +508,12 @@ impl Editor {
                 && let Shape::Text {
                     label: Some(_),
                     ink: own,
+                    colors,
                     ..
                 } = &mut o.shape
             {
                 *own = ink;
+                colors.clear();
             }
         }
         let changed = before != self.objects;

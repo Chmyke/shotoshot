@@ -16,6 +16,30 @@ fn a_new_editor_starts_with_the_arrow() {
 }
 
 #[test]
+fn a_click_of_the_pen_or_the_highlighter_leaves_a_dot() {
+    for tool in [Tool::Pen, Tool::Highlight] {
+        let mut editor = Editor::default();
+        editor.tool = tool;
+        editor.style.width = 6.;
+        editor.begin(p(40., 30.), Modifiers::default());
+        editor.finish();
+        assert_eq!(editor.objects().len(), 1, "{tool:?}");
+        let dot = &editor.objects()[0];
+        assert!(matches!(&dot.shape, Shape::Stroke { points, .. } if points == &[p(40., 30.); 2]));
+        // It is a real object: found under the pointer, then undone in one step.
+        assert!(!stroke_runs(dot).is_empty());
+        editor.undo();
+        assert!(editor.objects().is_empty());
+    }
+    // A click of a shape tool still leaves nothing.
+    let mut editor = Editor::default();
+    editor.tool = Tool::Rectangle;
+    editor.begin(p(40., 30.), Modifiers::default());
+    editor.finish();
+    assert!(editor.objects().is_empty());
+}
+
+#[test]
 fn closed_freehand_loop_survives_release() {
     let mut editor = Editor::default();
     editor.tool = Tool::Pen;

@@ -54,6 +54,9 @@ pub struct TextInput {
     /// What a one-line field shows of a text wider than itself; a text with no field
     /// to overflow never moves.
     pub scroll: std::cell::Cell<text::Scroll>,
+    /// The colours of the letters, kept on them as the field's text changes
+    /// (`TextInput::follow_letters`).
+    pub letters: std::cell::RefCell<LetterInks>,
 }
 /// Windows-only pieces of a capture: renderer, in-place text field, crop-size fields and
 /// the surfaces the overlay is drawn into before it reaches the window.
@@ -356,12 +359,21 @@ impl Host for WinHost<'_> {
     }
     fn set_text_color(&mut self, rgb: [u8; 3]) {
         if let Some(text) = &mut self.native.text {
-            text.color = rgb;
+            // A panel's colour is its background, whole; a plain text's letters take it.
+            if text.label.is_some() || text.choose_letters(Some(rgb)) {
+                text.color = rgb;
+            }
         }
     }
     fn set_text_ink(&mut self, ink: Option<[u8; 3]>) {
         if let Some(text) = &mut self.native.text {
-            text.ink = ink;
+            if ink.is_none() {
+                // Back to the automatic black or white: every letter.
+                text.ink = None;
+                text.letters.get_mut().clear();
+            } else if text.choose_letters(ink) {
+                text.ink = ink;
+            }
         }
     }
     fn cancel_text_drag(&mut self) -> bool {

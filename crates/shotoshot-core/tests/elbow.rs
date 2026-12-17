@@ -18,6 +18,7 @@ fn label(id: u64, x: f64, y: f64) -> Object {
             extent: p(100., 24.),
             label: Some(Label::Fit),
             ink: None,
+            colors: Vec::new(),
         },
         style: Style {
             color: YELLOW,

@@ -375,6 +375,7 @@ mod tests {
                 extent: Point { x: 60., y: 29. },
                 label: Some(crate::Label::Fit),
                 ink: None,
+                colors: Vec::new(),
             },
             style: Style {
                 color: [250, 192, 66],

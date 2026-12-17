@@ -52,3 +52,59 @@ fn text_and_color_commit_together_preserving_other_style_fields() {
     editor.undo();
     assert!(editor.objects().is_empty());
 }
+
+#[test]
+fn letters_keep_their_colours_until_the_text_is_recoloured_whole() {
+    use shotoshot_core::{ColorSpan, Label, Shape, Tool};
+    let red = ColorSpan {
+        start: 0,
+        end: 2,
+        color: [237, 79, 92],
+    };
+    let colors_of = |editor: &Editor, index: usize| match &editor.objects()[index].shape {
+        Shape::Text { colors, .. } => colors.clone(),
+        _ => unreachable!(),
+    };
+    let mut editor = Editor::default();
+    let at = Point { x: 5., y: 8. };
+    let id = editor
+        .add_text(at, "Hello".into(), TextSpec::default().colors(vec![red]))
+        .unwrap();
+    assert_eq!(colors_of(&editor, 0), [red]);
+    // A retouch that leaves them out keeps them; spans past a shortened text go.
+    editor.update_text(id, "Hey".into(), TextSpec::default());
+    assert_eq!(colors_of(&editor, 0), [red]);
+    editor.update_text(id, "H".into(), TextSpec::default());
+    assert!(colors_of(&editor, 0).is_empty());
+    editor.update_text(id, "Hello".into(), TextSpec::default().colors(vec![red]));
+    // The palette on the selected text recolours it whole, as one undo step.
+    editor.select_only(id);
+    editor.style.color = [1, 2, 3];
+    editor.apply_color();
+    assert!(colors_of(&editor, 0).is_empty());
+    editor.undo();
+    assert_eq!(colors_of(&editor, 0), [red]);
+    // So does the bucket.
+    editor.tool = Tool::Select;
+    editor.style.color = [4, 5, 6];
+    editor.fill_at(Point { x: 10., y: 15. }, false);
+    assert!(
+        colors_of(&editor, 0).is_empty(),
+        "the bucket recolours the text"
+    );
+    // A box keeps its letters when its panel changes colour, not when its ink does.
+    let boxed = editor
+        .add_text(
+            Point { x: 200., y: 200. },
+            "Note".into(),
+            TextSpec::default()
+                .label(Some(Label::Fit))
+                .colors(vec![red]),
+        )
+        .unwrap();
+    editor.select_only(boxed);
+    editor.apply_color();
+    assert_eq!(colors_of(&editor, 1), [red]);
+    assert!(editor.apply_ink(Some([9, 9, 9])));
+    assert!(colors_of(&editor, 1).is_empty());
+}

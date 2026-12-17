@@ -6,13 +6,13 @@ fn writes_the_shotoshot_header_and_still_reads_the_pre_rename_one() {
         ..Default::default()
     };
     let encoded = settings.encode();
-    assert!(encoded.starts_with("shotoshot-settings-21\n"));
+    assert!(encoded.starts_with("shotoshot-settings-22\n"));
     let legacy = encoded.replacen("shotoshot-settings-", "shotshot-settings-", 1);
     assert_eq!(Settings::decode(&legacy).unwrap(), settings);
     let oldest = Settings::decode("shotshot-settings-1\n3\n65\n1\n43,3a,2f,e9\n").unwrap();
     assert_eq!((oldest.modifiers, oldest.key), (3, 65));
     assert!(Settings::decode(&encoded.replacen("shotoshot-", "other-", 1)).is_err());
-    assert!(Settings::decode(&encoded.replacen("-21\n", "-22\n", 1)).is_err());
+    assert!(Settings::decode(&encoded.replacen("-22\n", "-23\n", 1)).is_err());
 }
 #[test]
 fn board_fields_roundtrip_and_older_files_get_defaults() {
@@ -21,7 +21,7 @@ fn board_fields_roundtrip_and_older_files_get_defaults() {
         .lines()
         .map(str::to_owned)
         .collect();
-    assert_eq!(fields.len(), 34);
+    assert_eq!(fields.len(), 35);
     assert_eq!(&fields[25..29], &["1,66", "0", "14", "auto"]);
     let mut old = fields[..25].to_vec();
     old[0] = "shotoshot-settings-13".into();
@@ -66,7 +66,7 @@ fn language_roundtrips_in_version_16() {
         ..Default::default()
     };
     let encoded = settings.encode();
-    assert!(encoded.starts_with("shotoshot-settings-21\n"));
+    assert!(encoded.starts_with("shotoshot-settings-22\n"));
     assert_eq!(encoded.lines().nth(28), Some("ja"));
     assert_eq!(
         Settings::decode(&encoded).unwrap().language,
@@ -93,7 +93,7 @@ fn version_14_and_15_files_get_auto_language() {
     .lines()
     .map(str::to_owned)
     .collect();
-    assert_eq!(fields.len(), 34);
+    assert_eq!(fields.len(), 35);
     // Format 14 ends before the eraser size, 15 before the language.
     for (version, len, eraser) in [("14", 27, crate::ERASER_SIZE as u32), ("15", 28, 32)] {
         let mut old = fields[..len].to_vec();
@@ -108,7 +108,7 @@ fn version_14_and_15_files_get_auto_language() {
         too_long[0] = format!("shotoshot-settings-{version}");
         assert!(Settings::decode(&too_long.join("\n")).is_err(), "{version}");
         // The migrated file is written as version 20.
-        assert!(migrated.encode().starts_with("shotoshot-settings-21\n"));
+        assert!(migrated.encode().starts_with("shotoshot-settings-22\n"));
     }
 }
 #[test]
@@ -194,13 +194,31 @@ fn the_obs_mirror_roundtrips_and_older_files_keep_it_off() {
     assert_eq!(Settings::decode(&encoded).unwrap(), settings);
     let mut fields: Vec<_> = encoded.lines().map(String::from).collect();
     fields[0] = "shotoshot-settings-20".into();
-    fields.pop();
+    fields.truncate(33);
     let older = Settings::decode(&(fields.join("\n") + "\n")).unwrap();
     assert!(
         !older.presentation.obs_mirror,
         "a version 20 file has no mirror"
     );
     fields[0] = "shotoshot-settings-21".into();
+    fields.push("2".into());
+    assert!(Settings::decode(&(fields.join("\n") + "\n")).is_err());
+}
+#[test]
+fn the_last_save_type_roundtrips_and_older_files_repeat_an_image() {
+    let settings = Settings {
+        save_editable: true,
+        ..Default::default()
+    };
+    let encoded = settings.encode();
+    assert_eq!(encoded.lines().nth(34), Some("1"));
+    assert_eq!(Settings::decode(&encoded).unwrap(), settings);
+    let mut fields: Vec<_> = encoded.lines().map(String::from).collect();
+    fields[0] = "shotoshot-settings-21".into();
+    fields.pop();
+    let older = Settings::decode(&(fields.join("\n") + "\n")).unwrap();
+    assert!(!older.save_editable, "a version 21 file saves an image");
+    fields[0] = "shotoshot-settings-22".into();
     fields.push("2".into());
     assert!(Settings::decode(&(fields.join("\n") + "\n")).is_err());
 }
@@ -392,7 +410,7 @@ fn instant_capture_migration_defaults_and_custom_settings_roundtrip() {
     old[0] = "shotoshot-settings-9".into();
     let migrated = Settings::decode(&old.join("\n")).unwrap().encode();
     let fields: Vec<_> = migrated.lines().collect();
-    assert_eq!(fields[0], "shotoshot-settings-21");
+    assert_eq!(fields[0], "shotoshot-settings-22");
     assert_eq!(&fields[20..22], &["0,145", "1"]);
     let mut custom: Vec<_> = fields.iter().map(|v| v.to_string()).collect();
     custom[20] = "6,122".into();
@@ -477,7 +495,7 @@ fn startup_and_last_width_survive_reload_without_losing_diagram_position() {
         .take(18)
         .collect::<Vec<_>>()
         .join("\n")
-        .replacen("settings-21", "settings-8", 1);
+        .replacen("settings-22", "settings-8", 1);
     assert!(Settings::decode(&old).unwrap().start_with_windows);
 }
 #[test]
@@ -521,7 +539,7 @@ fn the_eraser_size_is_kept_across_saves_and_read_back_from_format_15_only() {
     // Older formats have no size: the default.
     let older = Settings::default()
         .encode()
-        .replacen("settings-21", "settings-14", 1);
+        .replacen("settings-22", "settings-14", 1);
     let older = older.lines().take(27).collect::<Vec<_>>().join("\n") + "\n";
     assert_eq!(
         Settings::decode(&older).unwrap().capture_eraser_size,
@@ -546,10 +564,15 @@ fn editor_field_merge_keeps_current_resident_preferences_and_reports_failure() {
     };
     resident.save_to(&path, None, Some(9), rename).unwrap();
     let folder = std::env::temp_dir().join("editor-last-folder");
-    let destination = Some((folder.as_path(), SaveFormat::Jpeg));
+    let destination = Some(Destination {
+        folder: &folder,
+        format: SaveFormat::Jpeg,
+        editable: true,
+    });
     Settings::save_editor_to(&path, Some([10, 20, 30]), None, None, destination, rename).unwrap();
     let stored = Settings::load_from(&path).unwrap();
     assert_eq!(stored.save_format, SaveFormat::Jpeg);
+    assert!(stored.save_editable);
     assert_eq!(stored.key, 77);
     assert!(stored.live_capture);
     assert!(!stored.start_with_windows);
@@ -839,7 +862,7 @@ fn old_versions_upgrade_with_default_presentation_settings() {
         assert_eq!(
             settings.encode(),
             format!(
-                "shotoshot-settings-21\n3\n65\n1\n43,3a,2f,e9\n{live_capture}\n3000\nffd340\ned4f5c\n4\n1,65\n1,82\n1,67\n5\n28\n-\n1\ned4f5c\n1\n3\n0,145\n1\n0\n100\n0\n1,66\n0\n14\nauto\n1,48,100,2,0,0,1,0,ed4f5c,409cff,0,1,-,0,240,60,0,-,0,0,240,2,-,0\n0\n0\n0\n0\n"
+                "shotoshot-settings-22\n3\n65\n1\n43,3a,2f,e9\n{live_capture}\n3000\nffd340\ned4f5c\n4\n1,65\n1,82\n1,67\n5\n28\n-\n1\ned4f5c\n1\n3\n0,145\n1\n0\n100\n0\n1,66\n0\n14\nauto\n1,48,100,2,0,0,1,0,ed4f5c,409cff,0,1,-,0,240,60,0,-,0,0,240,2,-,0\n0\n0\n0\n0\n0\n"
             )
         );
     }
@@ -853,7 +876,7 @@ fn presentation_preferences_roundtrip_for_each_supported_duration() {
         assert_eq!(
             settings.encode(),
             format!(
-                "shotoshot-settings-21\n3\n65\n0\n43,3a,2f,e9\n1\n{duration}\n00aaff\nff0001\n4\n1,65\n1,82\n1,67\n5\n28\n-\n1\ned4f5c\n1\n3\n0,145\n1\n0\n100\n0\n1,66\n0\n14\nauto\n1,48,100,2,0,0,1,0,ed4f5c,409cff,0,1,-,0,240,60,0,-,0,0,240,2,-,0\n0\n0\n0\n0\n"
+                "shotoshot-settings-22\n3\n65\n0\n43,3a,2f,e9\n1\n{duration}\n00aaff\nff0001\n4\n1,65\n1,82\n1,67\n5\n28\n-\n1\ned4f5c\n1\n3\n0,145\n1\n0\n100\n0\n1,66\n0\n14\nauto\n1,48,100,2,0,0,1,0,ed4f5c,409cff,0,1,-,0,240,60,0,-,0,0,240,2,-,0\n0\n0\n0\n0\n0\n"
             )
         );
     }
@@ -906,6 +929,7 @@ fn unicode_settings_roundtrip() {
         legacy_style: true,
         folder: PathBuf::from("C:/été/图像"),
         save_format: SaveFormat::Jpeg,
+        save_editable: true,
         last_custom_color: [237, 79, 92],
         presentation: PresentationSettings {
             stroke_width: 5,

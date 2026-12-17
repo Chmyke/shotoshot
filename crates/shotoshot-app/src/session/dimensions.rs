@@ -69,6 +69,7 @@ impl Native {
                     rotation: 0.,
                     drag_anchor: None,
                     scroll: Default::default(),
+                    letters: Default::default(),
                 })
             };
             self.dimensions = Some(DimensionsInput {

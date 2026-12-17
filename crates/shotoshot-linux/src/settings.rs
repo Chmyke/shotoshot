@@ -61,16 +61,21 @@ fn save_editor_in(
     Settings::save_editor_to(&path, color, width, eraser, None, rename)
 }
 
-/// Remembers the folder of the last save, as Windows does, keeping every other preference.
-/// Linux writes only PNG images: the image format stored is PNG.
-pub fn save_destination(saved_in: &Path) -> Result<(), String> {
-    save_destination_in(&folder(), saved_in)
+/// Remembers the folder of the last save and whether it was an editable document, as Windows
+/// does, keeping every other preference. Linux writes only PNG images: the image format
+/// stored is PNG.
+pub fn save_destination(saved_in: &Path, editable: bool) -> Result<(), String> {
+    save_destination_in(&folder(), saved_in, editable)
 }
-fn save_destination_in(folder: &Path, saved_in: &Path) -> Result<(), String> {
+fn save_destination_in(folder: &Path, saved_in: &Path, editable: bool) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let lock = std::fs::File::create(folder.join("settings.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
-    let destination = (saved_in, shotoshot_core::settings::SaveFormat::Png);
+    let destination = shotoshot_core::settings::Destination {
+        folder: saved_in,
+        format: shotoshot_core::settings::SaveFormat::Png,
+        editable,
+    };
     Settings::save_editor_to(
         &folder.join("settings.txt"),
         None,
@@ -183,9 +188,10 @@ mod tests {
             std::env::temp_dir().join(format!("shotoshot-destination-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         save_editor_in(&folder, Some(7), None, None).unwrap();
-        save_destination_in(&folder, Path::new("/home/ana/Shots")).unwrap();
+        save_destination_in(&folder, Path::new("/home/ana/Shots"), true).unwrap();
         let stored = load_in(&folder).unwrap();
         assert_eq!(stored.folder, PathBuf::from("/home/ana/Shots"));
+        assert!(stored.save_editable, "Ctrl+S writes a document again");
         assert_eq!(stored.capture_stroke_width, 7);
         std::fs::remove_dir_all(&folder).unwrap();
     }

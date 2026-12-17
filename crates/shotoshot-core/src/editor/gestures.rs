@@ -603,6 +603,7 @@ impl Editor {
                 .objects
                 .last()
                 .is_none_or(|o| o.bounds().size().length() < 1.)
+            && !self.set_down_dot(g.origin)
         {
             self.objects = g.before;
         } else {
@@ -612,6 +613,34 @@ impl Editor {
                     .map(|o| o.id);
             }
             self.commit(g.before);
+        }
+    }
+    /// A click that did not move: the pen and the highlighter leave a dot as wide as their
+    /// stroke, the blur a square zone that grows with the width (`DOT_BLUR_PER_WIDTH`).
+    /// Returns whether the shape being drawn was kept as such a dot.
+    fn set_down_dot(&mut self, at: Point) -> bool {
+        let width = self.style.width;
+        let Some(o) = self.objects.last_mut() else {
+            return false;
+        };
+        match &mut o.shape {
+            Shape::Stroke { points, widths, .. } => {
+                // Two equal points: a segment of no length, drawn as its round caps.
+                *points = vec![at, at];
+                *widths = vec![width];
+                o.style.width = width;
+                true
+            }
+            Shape::Blur(zone) => {
+                let half = (width * DOT_BLUR_PER_WIDTH).max(DOT_BLUR_MIN) / 2.;
+                let corner = Point { x: half, y: half };
+                *zone = Rect {
+                    min: at - corner,
+                    max: at + corner,
+                };
+                true
+            }
+            _ => false,
         }
     }
     pub fn cancel(&mut self) -> bool {

@@ -274,15 +274,26 @@ fn a_drag_of_the_blur_tool_sets_down_a_zone_whose_strength_follows_it() {
     let patch = BlurPatch::of(o, 200, 200).unwrap();
     assert_eq!(patch.radius, 14);
     assert_eq!(e.style.width, 3.);
-    // A click sets nothing down.
+}
+
+#[test]
+fn a_click_of_the_blur_tool_sets_down_a_square_that_grows_with_the_width() {
+    let mut e = Editor::default();
     e.tool = Tool::Blur;
-    e.begin(at(200., 200.), Modifiers::default());
-    e.finish();
-    assert_eq!(e.objects().len(), 1);
+    for (width, side) in [(1., shotoshot_core::DOT_BLUR_MIN), (3., 24.), (10., 80.)] {
+        e.style.width = width;
+        e.begin(at(200., 200.), Modifiers::default());
+        e.finish();
+        let half = side / 2.;
+        let square = Rect::new(at(200. - half, 200. - half), at(200. + half, 200. + half));
+        assert_eq!(
+            e.objects().last().unwrap().shape,
+            Shape::Blur(square.unwrap())
+        );
+    }
+    assert_eq!(e.objects().len(), 3);
     e.undo();
-    assert!(e.objects().is_empty());
-    e.redo();
-    assert_eq!(e.objects().len(), 1);
+    assert_eq!(e.objects().len(), 2, "each click is one undo step");
 }
 
 #[test]

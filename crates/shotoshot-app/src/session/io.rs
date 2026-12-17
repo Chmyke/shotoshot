@@ -269,7 +269,7 @@ impl Native {
     pub fn begin_text(&mut self, capture: &mut Capture, hwnd: HWND, p: Point) -> Result<()> {
         unsafe {
             let existing = capture.text_at(p);
-            let (position, value, id, size, rgb, rotation, label, ink, kept) =
+            let (position, value, id, size, rgb, rotation, label, ink, kept, letters) =
                 if let Some(Object {
                     id,
                     shape:
@@ -280,6 +280,7 @@ impl Native {
                             label,
                             ink,
                             extent,
+                            colors,
                         },
                     style,
                     rotation,
@@ -296,6 +297,7 @@ impl Native {
                         *label,
                         *ink,
                         extent.y,
+                        LetterInks::open(text, colors, Units::Utf16),
                     )
                 } else {
                     (
@@ -308,6 +310,7 @@ impl Native {
                         capture.new_label,
                         capture.label_ink,
                         0.,
+                        LetterInks::default(),
                     )
                 };
             let width = (capture.image.width as f64 - position.x).max(1.) as i32;
@@ -354,6 +357,7 @@ impl Native {
                 font,
                 drag_anchor: None,
                 scroll: Default::default(),
+                letters: std::cell::RefCell::new(letters),
             });
             let _ = SetFocus(Some(input));
             if id.is_some() {
@@ -396,24 +400,27 @@ impl Native {
                             return;
                         }
                     };
+                    let (colors, rgb, ink) = input.settled_letters(&text);
                     if let Some(id) = input.object {
                         capture.editor.update_text(
                             id,
                             text,
                             TextSpec::measured(extent)
-                                .color(input.color)
+                                .color(rgb)
                                 .size(input.size as f64)
-                                .ink(input.ink),
+                                .ink(ink)
+                                .colors(colors),
                         );
                         capture.select_committed_text(id);
                     } else if let Some(id) = capture.editor.add_text(
                         input.position,
                         text,
                         TextSpec::measured(extent)
-                            .color(input.color)
+                            .color(rgb)
                             .size(input.size as f64)
                             .label(input.label)
-                            .ink(input.ink),
+                            .ink(ink)
+                            .colors(colors),
                     ) {
                         capture.select_committed_text(id);
                     }
@@ -450,9 +457,12 @@ impl Session {
         let visible = png_data(flattened)?;
         shoto::pack(&visible, &scene, &png_data(&frame)?).ok_or_else(refused)
     }
-    /// Saves the capture. A reopened document is rewritten in place unless `choose` asks
-    /// where to save; a capture always asks, listing the image format last used.
-    pub fn save(&self, hwnd: HWND, settings: &mut Settings, choose: bool) -> Result<Saved> {
+    /// Saves the capture. `ask` (the button, Ctrl+Shift+S) opens the Save window on the
+    /// folder of the reopened document, else the last folder, listing the image format last
+    /// used. Otherwise (Ctrl+S) nothing is asked: a reopened document is written back into its
+    /// file, a capture becomes the next numbered file of the last folder, in the type the last
+    /// save wrote (Mickael, 2026-12-17).
+    pub fn save(&self, hwnd: HWND, settings: &mut Settings, ask: bool) -> Result<Saved> {
         // Snapshot before the modal dialog, at the Save action.
         let grabbed = if self.capture.live {
             Some(self.fresh_desktop()?)
@@ -462,13 +472,24 @@ impl Session {
         let background = grabbed.as_ref().unwrap_or(&self.capture.image);
         // Flattened once: the image format gets it as is, the `.shoto` as its visible picture.
         let output = self.flatten(background)?;
-        if let Some(path) = self.document.as_ref().filter(|_| !choose) {
-            save_bytes(&self.document_bytes_from(background, &output)?, path, false)?;
-            return Ok(Saved::Document);
+        let unnamed = |e: std::io::Error| Error::new(E_FAIL, e.to_string());
+        if !ask {
+            if let Some(path) = &self.document {
+                save_bytes(&self.document_bytes_from(background, &output)?, path, false)?;
+                return Ok(Saved::Document);
+            }
+            let listed = last_listed(settings);
+            let path = listed
+                .next_path(&settings.save_folder()?)
+                .map_err(unnamed)?;
+            return self.write(background, &output, &path, listed, settings);
         }
-        let folder = settings.save_folder()?;
+        let folder = match self.document.as_deref().and_then(Path::parent) {
+            Some(folder) if folder.is_dir() => folder.to_path_buf(),
+            _ => settings.save_folder()?,
+        };
         let suggested = shotoshot_ui::capture_name::next_path(&folder, settings.save_format)
-            .map_err(|e| Error::new(E_FAIL, e.to_string()))?;
+            .map_err(unnamed)?;
         let filename = suggested.file_name().unwrap().to_string_lossy();
         // The screen the user works on: the toolbar's Save or the keys, the pointer is there.
         let mut near = POINT::default();
@@ -492,34 +513,53 @@ impl Session {
         let Some((path, listed)) = asked else {
             return Ok(Saved::Cancelled);
         };
-        {
-            let numbered = shotoshot_ui::capture_name::number(&path).is_some();
-            let saved = match chosen(&path, listed) {
-                Listed::Document => {
-                    save_bytes(
-                        &self.document_bytes_from(background, &output)?,
-                        &path,
-                        numbered,
-                    )?;
-                    Saved::Document
-                }
-                Listed::Image(format) => {
-                    if numbered {
-                        save_numbered(&output, &path, format)?;
-                    } else {
-                        save_image(&output, &path, format)?;
-                    }
-                    // Only an image format is remembered: the editable type, which keeps
-                    // the whole screen, is chosen on purpose each time.
-                    settings.save_format = format;
-                    Saved::Image
-                }
-            };
-            if let Some(parent) = path.parent() {
-                settings.folder = parent.into();
+        self.write(background, &output, &path, chosen(&path, listed), settings)
+    }
+    /// Writes `listed` at `path` and remembers it for the next Ctrl+S: its folder, its type,
+    /// and for an image its format. A numbered name never replaces another file.
+    fn write(
+        &self,
+        background: &Image,
+        output: &Image,
+        path: &Path,
+        listed: Listed,
+        settings: &mut Settings,
+    ) -> Result<Saved> {
+        let numbered = shotoshot_ui::capture_name::number(path).is_some();
+        let saved = match listed {
+            Listed::Document => {
+                save_bytes(
+                    &self.document_bytes_from(background, output)?,
+                    path,
+                    numbered,
+                )?;
+                Saved::Document
             }
-            Ok(saved)
+            Listed::Image(format) => {
+                if numbered {
+                    save_numbered(output, path, format)?;
+                } else {
+                    save_image(output, path, format)?;
+                }
+                // The Save window keeps listing the last image format, even after a document.
+                settings.save_format = format;
+                Saved::Image
+            }
+        };
+        settings.save_editable = saved == Saved::Document;
+        if let Some(parent) = path.parent() {
+            settings.folder = parent.into();
         }
+        Ok(saved)
+    }
+}
+
+/// What Ctrl+S writes on a capture: the type of the last save.
+fn last_listed(settings: &Settings) -> Listed {
+    if settings.save_editable {
+        Listed::Document
+    } else {
+        Listed::Image(settings.save_format)
     }
 }
 

@@ -134,6 +134,51 @@ pub(super) fn value(hwnd: HWND) -> Vec<u16> {
     }
 }
 
+impl TextInput {
+    /// The field's text, its letters' colours brought up to it.
+    pub(super) fn follow_letters(&self) -> Vec<u16> {
+        let text = value(self.window);
+        let (_, caret) = selection(self.window);
+        self.letters.borrow_mut().follow(&text, caret as usize);
+        text
+    }
+    /// A colour chosen while typing goes to the selected letters and the next ones
+    /// (`LetterInks::choose`); true when no letter is there yet to take it.
+    pub(super) fn choose_letters(&mut self, color: Option<[u8; 3]>) -> bool {
+        self.follow_letters();
+        let (start, end) = selection(self.window);
+        self.letters
+            .get_mut()
+            .choose(start as usize..end as usize, color)
+    }
+    /// The colour the toolbar marks for this field: the next letters' on a plain text,
+    /// the panel's on a box.
+    pub(crate) fn shown_color(&self) -> [u8; 3] {
+        match self.label {
+            Some(_) => self.color,
+            None => self.letters.borrow().pen.unwrap_or(self.color),
+        }
+    }
+    /// The ink the toolbar marks for a box: its next letters', else its own.
+    pub(crate) fn shown_ink(&self) -> Option<[u8; 3]> {
+        self.letters.borrow().pen.or(self.ink)
+    }
+    /// The spans the committed `text` keeps, and the text's colour and panel ink once they
+    /// are settled (`letters::settle`).
+    pub(super) fn settled_letters(&self, text: &str) -> (Vec<ColorSpan>, [u8; 3], Option<[u8; 3]>) {
+        self.follow_letters();
+        let spans = self.letters.borrow().spans(text, Units::Utf16);
+        let letters = text.chars().count();
+        if self.label.is_some() {
+            let (ink, spans) = shotoshot_core::letters::settle(spans, letters, self.ink);
+            (spans, self.color, ink.or(self.ink))
+        } else {
+            let (color, spans) = shotoshot_core::letters::settle(spans, letters, Some(self.color));
+            (spans, color.unwrap_or(self.color), self.ink)
+        }
+    }
+}
+
 pub(super) fn selection(hwnd: HWND) -> (u32, u32) {
     let (mut start, mut end) = (0u32, 0u32);
     unsafe {
@@ -431,7 +476,7 @@ impl Native {
         view: Option<f32>,
         scale: f64,
     ) -> Result<()> {
-        let text = value(input.window);
+        let text = input.follow_letters();
         let layout = input_layout(input)?;
         let (start, end) = selection(input.window);
         if let Some(view) = view {
@@ -484,6 +529,18 @@ impl Native {
                     );
                 }
                 let brush = target.CreateSolidColorBrush(&color(ink, 1.), None)?;
+                let lettered =
+                    shotoshot_core::letters::spans_of(input.letters.borrow().unit_colors());
+                for span in lettered {
+                    let own = target.CreateSolidColorBrush(&color(span.color, 1.), None)?;
+                    layout.SetDrawingEffect(
+                        &own,
+                        DWRITE_TEXT_RANGE {
+                            startPosition: span.start as u32,
+                            length: (span.end - span.start) as u32,
+                        },
+                    )?;
+                }
                 if end > start {
                     let mut count = 0;
                     let _ = layout.HitTestTextRange(
@@ -710,6 +767,7 @@ mod tests {
                 font,
                 drag_anchor: None,
                 scroll: Default::default(),
+                letters: Default::default(),
             };
             // Quick tripwire only; the pixels are watched by the real_desktop_ tests below.
             assert_eq!(GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE.0, 0);

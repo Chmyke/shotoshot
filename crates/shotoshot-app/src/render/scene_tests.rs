@@ -175,6 +175,7 @@ fn checkpoints_match_the_warmed_direct_render_on_both_backends() {
                 extent: renderer.measure_annotation_text("éM 文", 28.).unwrap(),
                 label: None,
                 ink: None,
+                colors: Vec::new(),
             },
         });
         let direct = || {
@@ -333,6 +334,7 @@ fn rotated_text_and_offscreen_strokes_keep_their_complete_pixels() {
             extent: renderer.measure_annotation_text("éM 文", 28.).unwrap(),
             label: None,
             ink: None,
+            colors: Vec::new(),
         },
     };
     let mut objects = vec![pen, text.clone()];

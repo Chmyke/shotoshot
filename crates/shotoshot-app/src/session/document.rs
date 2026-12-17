@@ -149,6 +149,39 @@ mod tests {
         std::fs::remove_dir_all(folder).unwrap();
     }
     #[test]
+    fn ctrl_s_on_a_capture_repeats_the_last_save_without_asking() {
+        let _com = crate::ComApartment::new().unwrap();
+        let session = annotated();
+        let folder = folder("quick-save");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut settings = Settings {
+            folder: folder.clone(),
+            save_format: crate::settings::SaveFormat::Jpeg,
+            save_editable: true,
+            ..Settings::default()
+        };
+        let saved = session.save(HWND::default(), &mut settings, false);
+        assert_eq!(
+            saved.unwrap(),
+            Saved::Document,
+            "the last save was a document"
+        );
+        settings.save_editable = false;
+        let saved = session.save(HWND::default(), &mut settings, false);
+        assert_eq!(saved.unwrap(), Saved::Image);
+        let mut names: Vec<_> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["001.shoto", "002.jpg"], "numbered, never replaced");
+        assert_eq!(settings.folder, folder);
+        assert!(!settings.save_editable);
+        assert_eq!(settings.save_format, crate::settings::SaveFormat::Jpeg);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+    #[test]
     fn saving_a_reopened_document_rewrites_its_file_and_nothing_else() {
         let _com = crate::ComApartment::new().unwrap();
         let session = annotated();

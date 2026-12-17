@@ -41,8 +41,8 @@ impl Scene<'_> {
             }
             capture.draw_frame(canvas, field.is_none())?;
             if !capture.selecting {
-                let current = capture.toolbar_color(field.map(|f| f.color));
-                let field_ink = field.map(|f| f.ink);
+                let current = capture.toolbar_color(field.map(TextField::shown_color));
+                let field_ink = field.map(TextField::shown_ink);
                 capture.draw_toolbar(canvas, current, field_ink, self.now)?;
                 let over_toolbar = capture.toolbar_contains(capture.pointer);
                 let feedback = capture.picker.is_none()

@@ -145,8 +145,9 @@ drawn keep theirs. Ctrl+Z undoes the whole stroke.
 | Del | Delete the selection |
 | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
 | Ctrl+C / Ctrl+V | Copy the selected annotations / duplicate them in the session; with no selection, Ctrl+C copies the image |
-| Ctrl+Shift+C / Ctrl+S | Copy the image explicitly / save as PNG or JPEG |
-| Ctrl+Shift+S | Save as: always asks where, also for a reopened editable image |
+| Ctrl+Shift+C | Copy the image explicitly |
+| Ctrl+S | Save without asking, like the last save: same folder, same type (PNG, JPEG or editable image), next number; a reopened editable image is rewritten |
+| Ctrl+Shift+S or the Save button | Always asks where and in which type, also for a reopened editable image |
 | Ctrl+G / F2 | Google Lens / live or frozen |
 | Esc | Cancel the gesture or the text entry in progress, then close the capture |
 
@@ -262,14 +263,17 @@ always written at their best, so there is no quality setting: PNG is lossless, J
 highest quality with color at full resolution. On an interface capture a JPEG is usually larger
 than the PNG; it is there for photos, video frames and sites that refuse PNG. The last format
 used is remembered, the `001`, `002`… numbers are shared by both formats, and the instant screenshot
-stays a PNG. Linux has no Save dialog: **Ctrl+S** writes a PNG into the Pictures folder.
+stays a PNG. **Ctrl+S** skips the dialog and repeats the last save: the next number in the last
+folder, in the last type chosen, editable image included. Linux writes PNG and editable images
+only.
 
 ### Editable images (`.shoto`)
 
 In the Save dialog, the last file type saves an **editable image**. Double-click it later and
 the capture comes back as it was: same screen, same selection, every annotation still an object
-you can move, recolor or delete. **Ctrl+S** then rewrites the file; **Copy**, **Esc** and
-**Ctrl+Shift+S** (save as an image or another file) leave it untouched.
+you can move, recolor or delete. **Ctrl+S** then rewrites the file; **Copy**, **Esc**, the
+**Save** button and **Ctrl+Shift+S** (which ask where, to save as an image or another file)
+leave it untouched.
 
 A `.shoto` file is a real PNG: renamed to `.png`, any viewer shows the annotated capture. Inside
 it, Shotoshot keeps the objects and the whole screen the selection was on, without annotations.
@@ -282,9 +286,8 @@ its corner.
 A file from a newer Shotoshot, a damaged file or an image larger than the current screens is
 refused with a message; there is no zoom yet. Live capture is not offered on a reopened image.
 
-On Linux, where there is no Save dialog, **Ctrl+Shift+S** saves in the other format: an editable
-image from a capture, a PNG from a reopened image, both into the Pictures folder; **Ctrl+S**
-still rewrites a reopened image. A message confirms each editable save and recalls that the
+On Linux, the Save button and **Ctrl+Shift+S** open the desktop's file chooser, as on Windows;
+**Ctrl+S** saves without asking in the same way, and rewrites a reopened image. A message confirms each editable save and recalls that the
 screen is in the file. `install.sh` declares the file type, so a double-click opens it in
 Shotoshot; `shotoshot <file>` does the same from a terminal. An image as large as a monitor
 opens full screen on it, a smaller one in a window of its size.

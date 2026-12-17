@@ -34,9 +34,12 @@ pub enum Action {
     FullScreen,
     Dimensions,
     Copy,
+    /// The button and Ctrl+Shift+S: always asks where and in which type to save.
     Save,
-    /// Ctrl+Shift+S: always asks where to save, even for a reopened document. No button.
-    SaveAs,
+    /// Ctrl+S: saves without asking, as the last save did (Mickael, 2026-12-17): a reopened
+    /// document back into its file, otherwise the next numbered file of the last folder, in
+    /// the last type chosen. No button.
+    QuickSave,
     /// Board sessions only: every note and the background gone, one undo step. No key.
     ClearBoard,
     /// Mini toolbar only: shows the full toolbar, or folds it back (`Fold`). No key.
@@ -238,11 +241,14 @@ const SHORTCUTS: [(Key, Action, u32, bool, bool); 27] = [
     // The hint names the shorter Ctrl+C (`named_keys`), which copies the image whenever no
     // annotation is selected (`keys`); the key read here, Ctrl+Shift+C, copies it always.
     (Key::ToolbarCopyImage, Action::Copy, 67, true, true),
-    (Key::ToolbarSave, Action::Save, 83, true, false),
+    // The button asks, as Ctrl+Shift+S; its hint also names Ctrl+S, which saves without asking.
+    (Key::ToolbarSave, Action::Save, 83, true, true),
     (Key::ToolbarClose, Action::Close, 27, false, false),
 ];
 /// Ctrl+Shift+Z, the second key of Redo, as (key, Ctrl, Shift).
 const REDO_ALTERNATE: (u32, bool, bool) = (90, true, true);
+/// Ctrl+S, which saves without asking (`Action::QuickSave`), as (key, Ctrl, Shift).
+const QUICK_SAVE: (u32, bool, bool) = (83, true, false);
 
 /// Full-screen toggle: a button beside the size badge, outside the toolbar panels.
 pub(crate) const FULL_SCREEN_KEY: u32 = 70;
@@ -259,8 +265,8 @@ pub(crate) fn shortcut_action(key: u32, ctrl: bool, shift: bool, alt: bool) -> O
     if (key, ctrl, shift) == REDO_ALTERNATE {
         return Some(Action::Redo);
     }
-    if key == 83 && ctrl && shift {
-        return Some(Action::SaveAs);
+    if (key, ctrl, shift) == QUICK_SAVE {
+        return Some(Action::QuickSave);
     }
     SHORTCUTS
         .iter()
@@ -296,6 +302,7 @@ fn named_keys(action: Action) -> Vec<(u32, bool, bool)> {
     match action {
         Action::Copy => vec![(67, true, false)],
         Action::Redo => vec![(89, true, false), REDO_ALTERNATE],
+        Action::Save => vec![QUICK_SAVE, (83, true, true)],
         Action::FullScreen => vec![(FULL_SCREEN_KEY, false, false)],
         // Undo brings a cleared board back.
         Action::ClearBoard => named_keys(Action::Undo),

@@ -61,8 +61,11 @@ impl<'a, C: Canvas> Fingerprint<'a, C> {
         }
         std::mem::discriminant(&o.shape).hash(&mut self.hash);
         self.rect(o.bounds());
-        if let Shape::Text { text, .. } = &o.shape {
+        if let Shape::Text { text, colors, .. } = &o.shape {
             text.hash(&mut self.hash);
+            for span in colors {
+                (span.start, span.end, span.color).hash(&mut self.hash);
+            }
         }
     }
     fn objects(&mut self, objects: &[Object], skip: Option<u64>) {

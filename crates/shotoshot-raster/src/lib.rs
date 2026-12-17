@@ -23,6 +23,8 @@ use tiny_skia::{
     FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, PixmapPaint,
     Stroke, Transform,
 };
+/// Letters of `text` (a byte range) in their own colour, `None` for the text's ink.
+type ColorRun = (std::ops::Range<usize>, Option<[u8; 3]>);
 
 /// Line height relative to font size, close to the Windows UI font metrics.
 const LINE_HEIGHT: f32 = 1.33;
@@ -549,6 +551,41 @@ impl SkiaCanvas<'_> {
             Some(mask),
         );
     }
+    /// The bytes `line` of `text`, one line laid from `min`, each of the colour `runs` (byte
+    /// ranges of `text`, `None` for `ink`) drawn where the line before it ends.
+    fn lettered_line(
+        &mut self,
+        (text, line, runs): (&str, std::ops::Range<usize>, &[ColorRun]),
+        min: Point,
+        size: f64,
+        ink: Ink,
+        transform: Transform,
+    ) {
+        for (run, color) in runs {
+            let (from, to) = (run.start.max(line.start), run.end.min(line.end));
+            if from >= to {
+                continue;
+            }
+            let before = self
+                .raster
+                .measure_annotation_text(&text[line.start..from], size)
+                .x;
+            let at = min + Point { x: before, y: 0. };
+            let r = Rect {
+                min: at,
+                max: at + Point { x: 1e6, y: 1e6 },
+            };
+            let ink = color.map_or(ink, Ink::solid);
+            self.text_at(
+                &text[from..to],
+                r,
+                (Face::Annotation, size),
+                ink,
+                transform,
+                false,
+            );
+        }
+    }
     /// `text` laid out from `r.min`, each glyph's coverage composed into the pixels when
     /// `transform` only moves it, drawn as a small bitmap through the transform otherwise.
     /// `clip` cuts what lies at or past `r.max`, in the text's own coordinates.
@@ -948,6 +985,7 @@ impl Canvas for SkiaCanvas<'_> {
                     extent,
                     label,
                     ink: _,
+                    colors,
                 } => {
                     let center = o.local_bounds().center();
                     let transform = Transform::from_rotate_at(
@@ -960,17 +998,35 @@ impl Canvas for SkiaCanvas<'_> {
                         self.fill_path(panel, Ink::solid(o.style.color), transform);
                     }
                     let ink = Ink::solid(o.text_ink());
+                    let line_height = *size * annotation_font::LINE_HEIGHT as f64;
+                    let runs = shotoshot_core::letters::colored_runs(text, colors);
                     let Some(label) = label else {
-                        let r = Rect {
-                            min: *position,
-                            max: *position + *extent + Point { x: 20., y: 20. },
-                        };
-                        self.text_at(text, r, (Face::Annotation, *size), ink, transform, false);
+                        if colors.is_empty() {
+                            let r = Rect {
+                                min: *position,
+                                max: *position + *extent + Point { x: 20., y: 20. },
+                            };
+                            self.text_at(text, r, (Face::Annotation, *size), ink, transform, false);
+                        } else {
+                            // Line by line, as the text lays itself out, each run in its colour.
+                            let mut start = 0;
+                            for (row, line) in text.split('\n').enumerate() {
+                                let shown = line.strip_suffix('\r').unwrap_or(line);
+                                let min = *position
+                                    + Point {
+                                        x: 0.,
+                                        y: row as f64 * line_height,
+                                    };
+                                let lettered =
+                                    (text.as_str(), start..start + shown.len(), &runs[..]);
+                                self.lettered_line(lettered, min, *size, ink, transform);
+                                start += line.len() + 1;
+                            }
+                        }
                         continue;
                     };
                     // Each line of a label sits in the middle of its panel.
                     let width = label.wrap().unwrap_or(extent.x);
-                    let line_height = *size * annotation_font::LINE_HEIGHT as f64;
                     let lines = self.raster.label_lines(text, *size, label.wrap());
                     for (row, line) in lines.into_iter().enumerate() {
                         let measured = self.raster.measure_annotation_text(line, *size).x;
@@ -979,11 +1035,18 @@ impl Canvas for SkiaCanvas<'_> {
                                 x: ((width - measured) / 2.).max(0.),
                                 y: row as f64 * line_height,
                             };
-                        let r = Rect {
-                            min,
-                            max: min + Point { x: 1e6, y: 1e6 },
-                        };
-                        self.text_at(line, r, (Face::Annotation, *size), ink, transform, false);
+                        if colors.is_empty() {
+                            let r = Rect {
+                                min,
+                                max: min + Point { x: 1e6, y: 1e6 },
+                            };
+                            self.text_at(line, r, (Face::Annotation, *size), ink, transform, false);
+                        } else {
+                            // `label_lines` gives slices of `text`: where each one starts.
+                            let start = line.as_ptr() as usize - text.as_ptr() as usize;
+                            let lettered = (text.as_str(), start..start + line.len(), &runs[..]);
+                            self.lettered_line(lettered, min, *size, ink, transform);
+                        }
                     }
                 }
                 // A blur belongs to the capture: `blurs` drew it under everything.

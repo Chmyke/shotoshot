@@ -42,7 +42,7 @@ impl App {
                 s.capture.editor.select_only(first);
                 s.capture.editor.nudge(Point { x: 1., y: 0. });
             }
-            self.action(hwnd, Action::Save)?;
+            self.action(hwnd, Action::QuickSave)?;
         }
         Ok(())
     }

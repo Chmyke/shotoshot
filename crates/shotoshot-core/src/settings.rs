@@ -88,6 +88,15 @@ impl SaveFormat {
         }
     }
 }
+/// Where and how the last save wrote: what Ctrl+S repeats.
+#[derive(Clone, Copy, Debug)]
+pub struct Destination<'a> {
+    pub folder: &'a Path,
+    /// The image format last chosen, kept even while documents are saved.
+    pub format: SaveFormat,
+    /// The last save wrote an editable document.
+    pub editable: bool,
+}
 /// Every reason `PresentationSettings::validate_shape_shortcuts` can give.
 pub const SHAPE_SHORTCUT_REFUSALS: [Key; 4] = [
     Key::SetupInvalidShape,
@@ -254,6 +263,9 @@ pub struct Settings {
     pub legacy_style: bool,
     pub folder: PathBuf,
     pub save_format: SaveFormat,
+    /// The last save wrote an editable document: Ctrl+S writes one again (Mickael,
+    /// 2026-12-17). The Save window still lists `save_format` first.
+    pub save_editable: bool,
     pub presentation: PresentationSettings,
     pub last_custom_color: [u8; 3],
     /// Toggles the desktop board; Ctrl or Alt is required (see `validate_board_shortcut`).
@@ -285,6 +297,7 @@ impl Default for Settings {
             legacy_style: false,
             folder: PathBuf::new(),
             save_format: SaveFormat::default(),
+            save_editable: false,
             presentation: PresentationSettings::default(),
             last_custom_color: [237, 79, 92],
             // Alt+B.
@@ -349,6 +362,7 @@ impl Settings {
             Some("19") => 32,
             Some("20") => 33,
             Some("21") => 34,
+            Some("22") => 35,
             _ => 0,
         };
         if fields.len() != expected_len {
@@ -538,6 +552,11 @@ impl Settings {
                 .map(|v| SaveFormat::decode(v))
                 .transpose()?
                 .unwrap_or_default(),
+            save_editable: match fields.get(34) {
+                None | Some(&"0") => false,
+                Some(&"1") => true,
+                Some(_) => return Err("Invalid last save type".into()),
+            },
             presentation,
             last_custom_color: if let Some(color) = fields.get(17) {
                 if color.len() != 6 || !color.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -579,7 +598,7 @@ impl Settings {
             .join(",");
         let color = |[red, green, blue]: [u8; 3]| format!("{red:02x}{green:02x}{blue:02x}");
         format!(
-            "{HEADER}21\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{},{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
+            "{HEADER}22\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{},{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
             self.modifiers,
             self.key,
             u8::from(self.legacy_style),
@@ -621,7 +640,8 @@ impl Settings {
             u8::from(self.wheel_learned),
             u8::from(self.mini_toolbar),
             u8::from(self.toolbar_unfolded),
-            u8::from(self.presentation.obs_mirror)
+            u8::from(self.presentation.obs_mirror),
+            u8::from(self.save_editable)
         )
     }
     /// Changes only the editor's custom color, preserving the other stored preferences.
@@ -664,7 +684,7 @@ impl Settings {
         color: Option<[u8; 3]>,
         width: Option<u32>,
         eraser: Option<u32>,
-        destination: Option<(&Path, SaveFormat)>,
+        destination: Option<Destination>,
         replace: Replace,
     ) -> std::result::Result<(), String> {
         let mut current = Self::load_from(path)?;
@@ -677,9 +697,15 @@ impl Settings {
         if let Some(eraser) = eraser {
             current.capture_eraser_size = eraser;
         }
-        if let Some((folder, format)) = destination {
+        if let Some(Destination {
+            folder,
+            format,
+            editable,
+        }) = destination
+        {
             current.folder = folder.to_path_buf();
             current.save_format = format;
+            current.save_editable = editable;
         }
         current.write_to(path, replace)
     }

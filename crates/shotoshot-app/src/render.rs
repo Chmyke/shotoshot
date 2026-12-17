@@ -1,7 +1,9 @@
 //! ROLE: Shared Direct2D drawing for the overlay and flattened output.
 //! OWNER: Each capture owns one renderer; no rendering exists while resident.
 use crate::{Image, ImageExt};
-use shotoshot_core::{BlurPatch, Label, Object, Paint, Point, Rect, Shape, interior, paths};
+use shotoshot_core::{
+    BlurPatch, ColorSpan, Label, Object, Paint, Point, Rect, Shape, Units, interior, paths,
+};
 use shotoshot_ui::{Canvas, Ink, TextStyle, View};
 use windows::{
     Win32::{
@@ -540,6 +542,42 @@ impl Renderer {
         let format = annotation_font::format(&self.write, size)?;
         self.draw_text(target, text, r, &format, ink)
     }
+    /// `text` in `format` within `r`, in `ink`, except the letters `colors` give their own.
+    fn draw_lettered_text(
+        &self,
+        target: &ID2D1RenderTarget,
+        text: &str,
+        r: Rect,
+        format: &IDWriteTextFormat,
+        ink: [u8; 3],
+        colors: &[ColorSpan],
+    ) -> Result<()> {
+        if colors.is_empty() {
+            return self.draw_text(target, text, r, format, (ink, 1.));
+        }
+        unsafe {
+            let size = r.size();
+            let layout = self.write.CreateTextLayout(
+                &text.encode_utf16().collect::<Vec<_>>(),
+                format,
+                size.x as f32,
+                size.y as f32,
+            )?;
+            for (range, rgb) in shotoshot_core::letters::unit_ranges(text, colors, Units::Utf16) {
+                let brush = target.CreateSolidColorBrush(&color(rgb, 1.), None)?;
+                layout.SetDrawingEffect(
+                    &brush,
+                    DWRITE_TEXT_RANGE {
+                        startPosition: range.start as u32,
+                        length: range.len() as u32,
+                    },
+                )?;
+            }
+            let brush = target.CreateSolidColorBrush(&color(ink, 1.), None)?;
+            target.DrawTextLayout(vector(r.min), &layout, &brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            Ok(())
+        }
+    }
     pub(crate) fn draw_text(
         &self,
         target: &ID2D1RenderTarget,
@@ -666,6 +704,7 @@ impl Renderer {
                     extent,
                     label,
                     ink: _,
+                    colors,
                 } = &o.shape
                 {
                     let mut previous = Matrix3x2::identity();
@@ -691,15 +730,17 @@ impl Renderer {
                         }
                         let room = *extent + Point { x: 20., y: 20. };
                         let Some(label) = label else {
-                            return self.annotation_text(
+                            let format = annotation_font::format(&self.write, *size as f32)?;
+                            return self.draw_lettered_text(
                                 target,
                                 text,
                                 Rect {
                                     min: *position,
                                     max: *position + room,
                                 },
-                                *size as f32,
-                                (o.text_ink(), 1.),
+                                &format,
+                                o.text_ink(),
+                                colors,
                             );
                         };
                         // Laid out exactly as wide as it was measured, each line centred.
@@ -714,7 +755,7 @@ impl Renderer {
                         };
                         let format =
                             annotation_font::label_format(&self.write, *size as f32, *label)?;
-                        self.draw_text(target, text, r, &format, (o.text_ink(), 1.))
+                        self.draw_lettered_text(target, text, r, &format, o.text_ink(), colors)
                     })();
                     target.SetTransform(&previous);
                     result?;
