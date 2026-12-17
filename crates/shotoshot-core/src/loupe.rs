@@ -216,6 +216,11 @@ impl Lens {
         if distance <= self.plateau {
             return distance / self.zoom;
         }
+        // Beyond the edge, the screen as it is: the rim's sub-samples there read what is under
+        // them, and only its coverage of the circle cuts them out.
+        if distance >= self.radius {
+            return distance;
+        }
         let t = self.across(distance);
         let [a, b, c, d] = self.cubic;
         a + t * (b + t * (c + t * d))

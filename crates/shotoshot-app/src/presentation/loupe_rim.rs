@@ -36,16 +36,21 @@ use windows::{
     },
 };
 
-/// The rim's shaders: a triangle over the whole surface, then, per window, every rim pixel as
-/// the average of 4 x 4 points across it, each showing the screen point `Lens::source` gives,
-/// read from that window's frame. Points beyond the edge stay clear: the screen shows there.
+/// The rim's shaders: a triangle over the whole surface. Per window, every rim pixel as the
+/// average of 4 x 4 points across it, each showing the screen point `Lens::source` gives, read
+/// from that window's frame, into the stack: points beyond the edge read the screen under them.
+/// Then the stack, cut once to the circle by the share of those points within it.
+/// PITFALL: Cut per window, a pixel the circle crosses shows the window under the top one
+/// through it: a light window under a dark one drew a light line all around the loupe
+/// (Mickaël, 2026-12-17: "it looks like a transparency defect"; 45 levels off over a flat dark
+/// window, none since).
 const SHADER: &str = r"
 cbuffer Rim : register(b0) {
     float2 offset; float radius; float plateau;
     float4 cubic;
     float2 plateauCentre; float2 edgeShift;
     float2 origin; float2 size;
-    float zoom; float clear; float2 unused;
+    float zoom; float mode; float2 unused;
 };
 Texture2D shown : register(t0);
 SamplerState smooth : register(s0);
@@ -61,14 +66,26 @@ float2 source(float2 p) {
     float t = saturate((r - plateau) / (radius - plateau));
     float far = cubic.x + t * (cubic.y + t * (cubic.z + t * cubic.w));
     if (r <= plateau) far = r / zoom;
+    if (r >= radius) far = r;
     return plateauCentre + d * (far / r) + edgeShift * (t * t * (3 - 2 * t));
 }
 
+// Modes: 0 a window into the stack, 1 clear, 2 the stack cut to the circle.
 float4 ps(float4 position : SV_Position) : SV_Target {
-    if (clear > 0.5) return 0;
+    if (mode > 0.5 && mode < 1.5) return 0;
     float2 pixel = floor(position.xy - offset);
     float centre = length(pixel + 0.5 - radius);
     if (centre < plateau - 3 || centre > radius + 1) discard;
+    if (mode > 1.5) {
+        float inside = 0;
+        [unroll] for (int i = 0; i < 4; i++) {
+            [unroll] for (int j = 0; j < 4; j++) {
+                float2 p = pixel + (float2(i, j) + 0.5) / 4;
+                inside += length(p - radius) <= radius ? 1 : 0;
+            }
+        }
+        return shown.Load(int3(pixel, 0)) * (inside / 16);
+    }
     // Under the plateau's edge, its exact block: where DWM's round clip lets a little through,
     // the same pixel shows, not a blend.
     if (centre < plateau) {
@@ -80,7 +97,6 @@ float4 ps(float4 position : SV_Position) : SV_Target {
     [unroll] for (int i = 0; i < 4; i++) {
         [unroll] for (int j = 0; j < 4; j++) {
             float2 p = pixel + (float2(i, j) + 0.5) / 4;
-            if (length(p - radius) > radius) continue;
             float2 uv = (source(p) - origin) / size;
             if (all(uv >= 0) && all(uv <= 1)) sum += shown.SampleLevel(smooth, uv, 0);
         }
@@ -102,9 +118,13 @@ struct Constants {
     origin: [f32; 2],
     size: [f32; 2],
     zoom: f32,
-    clear: f32,
+    mode: f32,
     unused: [f32; 2],
 }
+/// What a pass of the pixel shader draws (`mode` in `cbuffer Rim`).
+const WINDOW: f32 = 0.;
+const CLEAR: f32 = 1.;
+const CUT: f32 = 2.;
 
 /// Vertex then pixel shader bytecode, or why the compiler refused them.
 type Bytecode = std::result::Result<(Vec<u8>, Vec<u8>), String>;
@@ -278,6 +298,40 @@ impl Drop for Source {
     }
 }
 
+/// The texture the windows are stacked in, `side` pixels square, premultiplied like the
+/// surface it is cut into.
+fn stack_texture(
+    d3d: &ID3D11Device,
+    side: i32,
+) -> Result<(ID3D11RenderTargetView, ID3D11ShaderResourceView)> {
+    unsafe {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: side.max(1) as u32,
+            Height: side.max(1) as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            ..Default::default()
+        };
+        let mut texture = None;
+        d3d.CreateTexture2D(&desc, None, Some(&mut texture))?;
+        let texture = texture.ok_or_else(|| Error::from_hresult(E_POINTER))?;
+        let (mut target, mut view) = (None, None);
+        d3d.CreateRenderTargetView(&texture, None, Some(&mut target))?;
+        d3d.CreateShaderResourceView(&texture, None, Some(&mut view))?;
+        Ok((
+            target.ok_or_else(|| Error::from_hresult(E_POINTER))?,
+            view.ok_or_else(|| Error::from_hresult(E_POINTER))?,
+        ))
+    }
+}
+
 /// A window the rim leaves out: said once.
 fn left_out(error: &Error) {
     static SAID: AtomicBool = AtomicBool::new(false);
@@ -297,6 +351,8 @@ pub(super) struct Rim {
     constants: ID3D11Buffer,
     composition: IDCompositionDesktopDevice,
     surface: Option<IDCompositionSurface>,
+    /// The windows stacked, before the circle cuts them: drawn to, then read.
+    stack: Option<(ID3D11RenderTargetView, ID3D11ShaderResourceView)>,
     /// The rim's visual, to lay under the plateau.
     pub visual: IDCompositionVisual2,
     /// Windows under the loupe, bottom first.
@@ -373,6 +429,7 @@ impl Rim {
                 constants: constants.ok_or_else(missing)?,
                 composition: composition.clone(),
                 surface: None,
+                stack: None,
                 visual,
                 sources: Vec::new(),
                 refused: Vec::new(),
@@ -438,7 +495,7 @@ impl Rim {
         };
         let side = frame.window.width();
         unsafe {
-            if side != self.side || self.surface.is_none() {
+            if side != self.side || self.surface.is_none() || self.stack.is_none() {
                 let surface = self.composition.CreateSurface(
                     side.max(1) as u32,
                     side.max(1) as u32,
@@ -447,9 +504,11 @@ impl Rim {
                 )?;
                 self.visual.SetContent(&surface)?;
                 self.surface = Some(surface);
+                self.stack = Some(stack_texture(&self.d3d, side)?);
                 self.side = side;
             }
-            let Some(surface) = &self.surface else {
+            let (Some(surface), Some((stack_target, stack_view))) = (&self.surface, &self.stack)
+            else {
                 return Ok(());
             };
             let lens = Lens::new(frame);
@@ -460,15 +519,14 @@ impl Rim {
                 self.d3d
                     .CreateRenderTargetView(&target, None, Some(&mut view))?;
                 let context = &self.context;
-                context.OMSetRenderTargets(Some(&[view]), None);
-                context.RSSetViewports(Some(&[D3D11_VIEWPORT {
-                    TopLeftX: offset.x as f32,
-                    TopLeftY: offset.y as f32,
+                let viewport = |at: POINT| D3D11_VIEWPORT {
+                    TopLeftX: at.x as f32,
+                    TopLeftY: at.y as f32,
                     Width: side as f32,
                     Height: side as f32,
                     MinDepth: 0.,
                     MaxDepth: 1.,
-                }]));
+                };
                 context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                 context.IASetInputLayout(None);
                 context.VSSetShader(&self.vertex, None);
@@ -481,7 +539,6 @@ impl Rim {
                     frame.source.top as f32 + centre / lens.zoom as f32,
                 ];
                 let mut constants = Constants {
-                    offset: [offset.x as f32, offset.y as f32],
                     radius: centre,
                     plateau: lens.plateau as f32,
                     cubic: lens.cubic.map(|c| c as f32),
@@ -491,22 +548,27 @@ impl Rim {
                         frame.window.top as f32 + centre - plateau_centre[1],
                     ],
                     zoom: lens.zoom as f32,
-                    clear: 1.,
+                    mode: CLEAR,
                     ..Default::default()
                 };
-                // The whole surface clear first, with no blending: BeginDraw keeps nothing.
+                let pass = |constants: &Constants| {
+                    context.UpdateSubresource(
+                        &self.constants,
+                        0,
+                        None,
+                        (constants as *const Constants).cast(),
+                        0,
+                        0,
+                    );
+                    context.Draw(3, 0);
+                };
+                // The windows stacked whole, bottom first, over a clear stack.
+                context.OMSetRenderTargets(Some(&[Some(stack_target.clone())]), None);
+                context.RSSetViewports(Some(&[viewport(POINT::default())]));
                 context.OMSetBlendState(None, None, u32::MAX);
-                context.UpdateSubresource(
-                    &self.constants,
-                    0,
-                    None,
-                    (&raw const constants).cast(),
-                    0,
-                    0,
-                );
-                context.Draw(3, 0);
+                pass(&constants);
                 context.OMSetBlendState(&self.over, None, u32::MAX);
-                constants.clear = 0.;
+                constants.mode = WINDOW;
                 for (window, _) in under {
                     let Some(source) = self.sources.iter().find(|s| s.window == *window) else {
                         continue;
@@ -519,17 +581,21 @@ impl Rim {
                     };
                     constants.origin = [at.x as f32, at.y as f32];
                     constants.size = [size.Width as f32, size.Height as f32];
-                    context.UpdateSubresource(
-                        &self.constants,
-                        0,
-                        None,
-                        (&raw const constants).cast(),
-                        0,
-                        0,
-                    );
                     context.PSSetShaderResources(0, Some(&[Some(view.clone())]));
-                    context.Draw(3, 0);
+                    pass(&constants);
                 }
+                context.PSSetShaderResources(0, Some(&[None]));
+                // Then the surface: clear, the stack cut once to the circle. BeginDraw keeps
+                // nothing, and the cut leaves out what lies away from the rim.
+                context.OMSetRenderTargets(Some(&[view]), None);
+                context.RSSetViewports(Some(&[viewport(offset)]));
+                context.OMSetBlendState(None, None, u32::MAX);
+                constants.offset = [offset.x as f32, offset.y as f32];
+                constants.mode = CLEAR;
+                pass(&constants);
+                constants.mode = CUT;
+                context.PSSetShaderResources(0, Some(&[Some(stack_view.clone())]));
+                pass(&constants);
                 context.PSSetShaderResources(0, Some(&[None]));
                 context.OMSetRenderTargets(None, None);
                 Ok::<_, Error>(())

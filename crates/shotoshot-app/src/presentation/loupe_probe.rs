@@ -555,6 +555,47 @@ fn zoomed(image: &crate::Image, left: i32, top: i32) -> crate::Image {
     }
 }
 
+/// The loupe's edge over one flat colour, a pixel and a half either side of its circle: there
+/// the enlargement and the screen are the same colour, so the loupe must not show at all.
+/// 2026-12-17: the rim, cut window by window, let a light window under the top one through
+/// its last pixel, 45 levels off over a flat dark window ("a little white line all around").
+#[derive(Debug, Default)]
+pub(crate) struct Seam {
+    pub total: usize,
+    /// The largest difference from the screen, in levels on one channel, and pixels over
+    /// `SEAM_LEVELS`.
+    pub worst: u8,
+    pub off: usize,
+}
+/// How far an edge pixel may read from the flat colour under it: rounding, not a line.
+const SEAM_LEVELS: u8 = 2;
+fn seam(after: &crate::Image, at: POINT, under: [u8; 3]) -> Seam {
+    let window = frame(at.x, at.y, DIAMETER, 2).window;
+    let radius = window.width() as f64 / 2.;
+    let centre = (window.left as f64 + radius, window.top as f64 + radius);
+    let mut result = Seam::default();
+    for y in window.top - 2..window.bottom + 2 {
+        for x in window.left - 2..window.right + 2 {
+            let distance =
+                ((x as f64 + 0.5 - centre.0).powi(2) + (y as f64 + 0.5 - centre.1).powi(2)).sqrt();
+            if (distance - radius).abs() > 1.5 {
+                continue;
+            }
+            let Some(shown) = bgr(after, x, y) else {
+                continue;
+            };
+            let worst = (0..3)
+                .map(|c| shown[c].abs_diff(under[c]))
+                .max()
+                .unwrap_or(0);
+            result.total += 1;
+            result.worst = result.worst.max(worst);
+            result.off += usize::from(worst > SEAM_LEVELS);
+        }
+    }
+    result
+}
+
 /// What one probe run found.
 #[derive(Default)]
 pub(crate) struct Report {
@@ -568,6 +609,10 @@ pub(crate) struct Report {
     /// The fading edge of the loupe over the pattern, and its upper left part enlarged 8x.
     pub feather: Feather,
     pub edge_zoom: Option<crate::Image>,
+    /// The edge over a dark window above a light one, where nothing may show.
+    pub seam: Seam,
+    /// That edge, its upper left part enlarged 8x.
+    pub seam_zoom: Option<crate::Image>,
     /// Pixels of a window the loupe must leave out that it showed anyway.
     pub excluded_seen: usize,
     pub protected_seen: usize,
@@ -706,6 +751,26 @@ pub(crate) fn probe(timed: bool, renderer: Renderer) -> Result<Report> {
         window.left + corner - 20,
         window.top + corner - 20,
     ));
+    // The edge over a dark window above a light one: where a window under the top one shows
+    // through, it shows as a light line.
+    {
+        let light = Sheet::new(m, |_, _| [235, 235, 235, 255])?;
+        let dark = Sheet::new(m, |_, _| [20, 20, 20, 255])?;
+        settle(&mut loupe);
+        loupe.update(at, DIAMETER, 2, None, &[])?;
+        settled_rim(&mut loupe);
+        composed();
+        let after = capture_desktop()?;
+        report.seam = seam(&after, at, [20, 20, 20]);
+        report.seam_zoom = Some(zoomed(
+            &after,
+            window.left + corner - 20,
+            window.top + corner - 20,
+        ));
+        drop(dark);
+        drop(light);
+        settle(&mut loupe);
+    }
     // An ordinary window with a frame: Windows 11 adds invisible borders around it, which the
     // thumbnail's coordinates must count as the window rectangle does. Read over its title bar
     // and client area, away from its edges: DWM draws the shadow, the rounded corners and the
@@ -1203,6 +1268,13 @@ pub(crate) fn verdict(report: &Report, timed: bool) -> Vec<String> {
     // a line: a smooth fall over 4 pixels drops about 0.4 a pixel at its steepest, a step of
     // 1 would be a line (Mickaël wants 3 or 4 pixels, 2026-10-28). The banded one's steps are
     // bounded by its margins, checked above.
+    let s = &report.seam;
+    if renderer == Renderer::Composed && (s.total < 1000 || s.off > 0) {
+        faults.push(format!(
+            "the edge over a flat dark window: {} of {} pixels more than {SEAM_LEVELS} levels off the screen, at worst {} (a line around the loupe)",
+            s.off, s.total, s.worst
+        ));
+    }
     let f = &report.feather;
     if renderer == Renderer::Composed && report.rimmed {
         // The rim instead of the fading edge: what it shows, at every zoom.
@@ -1320,6 +1392,7 @@ pub(crate) fn run() -> Result<()> {
             look.corners
         );
     }
+    text += &format!("edge over flat dark: {:?}\n", report.seam);
     for rim in &report.rims {
         text += &format!(
             "rim zoom {}: {:.2} % of {} within {RIM_LEVELS} levels (at worst {} off)
@@ -1344,6 +1417,12 @@ pub(crate) fn run() -> Result<()> {
     }
     text += &faults.join("\n");
     let _ = std::fs::write("target/loupe-diagnostics.txt", &text);
+    if let Some(zoom) = &report.seam_zoom {
+        let _ = crate::export::save_png(
+            zoom,
+            std::path::Path::new("target/loupe-edge-dark-zoom.png"),
+        );
+    }
     if let Some(zoom) = &report.edge_zoom {
         let _ = crate::export::save_png(zoom, std::path::Path::new("target/loupe-edge-zoom.png"));
     }

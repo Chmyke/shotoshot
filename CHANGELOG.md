@@ -2,6 +2,10 @@
 
 What changed in each version of Shotoshot, newest first.
 
+## 0.3.57 · 2026-12-17
+
+- The live magnifier lost the thin light line that circled it over dark backgrounds: it now melts into the screen, edge included.
+
 ## 0.3.56 · 2026-12-17
 
 - Ctrl+S now saves without a single question: same folder, same type as last time, next number. The Save button always asks where and as what, so turning an editable image into a PNG is one click away.
