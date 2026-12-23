@@ -838,6 +838,7 @@ fn linux_shows_only_the_rows_it_honours() {
         [
             Item::Startup,
             Item::MiniToolbar,
+            Item::InterfaceScale,
             Item::Language,
             Item::Updates
         ]
@@ -902,6 +903,11 @@ fn linux_rows_ask_the_platform_and_the_magnifier_saves() {
     assert_eq!(
         press(&mut panel, Item::MiniToolbar),
         Action::Command(Command::MiniToolbar)
+    );
+    let point = segment_point(&panel, Item::InterfaceScale, 2);
+    assert_eq!(
+        panel.press(point),
+        Action::Command(Command::InterfaceScale(150))
     );
     on(&mut panel, Page::Shortcuts);
     assert_eq!(

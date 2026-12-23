@@ -240,6 +240,7 @@ impl App {
             obs_mirror: s.presentation.obs_mirror,
             shortcuts: SHORTCUT_ROWS.map(shortcut),
             input_scale: s.presentation.input_scale,
+            interface_scale: s.interface_scale,
             duration_ms: s.presentation.duration_ms,
             moving_input: self.moving_input(),
             board: s.board_visible,
@@ -598,6 +599,8 @@ impl App {
                     self.run_menu_command(owner, id)?;
                 }
             }
+            // A row Windows does not show: its display settings size the interface.
+            Command::InterfaceScale(_) => {}
             Command::Duration(ms) => {
                 let durations = [121, 122, 123].map(|id| commands::duration_ms(id).unwrap_or(0));
                 if let Some(id) = menu_id(&durations, ms, 121) {

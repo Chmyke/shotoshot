@@ -16,7 +16,7 @@ use shotoshot_core::{
         LOUPE_ZOOM_RANGE, PointerSettings, SPOTLIGHT_DIM_RANGE, SPOTLIGHT_SIZE_RANGE,
         SpotlightShape, TrailLength, TrailStyle, Volume,
     },
-    settings::INPUT_SCALES,
+    settings::{INPUT_SCALES, INTERFACE_SCALES},
     update::Version,
 };
 use shotoshot_text::{Key, Language, Text, tr_in};
@@ -162,9 +162,11 @@ impl Platform {
     /// Whether the window shows `item`, on its page.
     pub fn shows(self, item: Item) -> bool {
         let Self::Linux { magnifier } = self else {
-            return true;
+            // Windows sizes the interface itself, in its display settings.
+            return item != Item::InterfaceScale;
         };
         match item {
+            Item::InterfaceScale => true,
             Item::Nav(page) => self.pages().contains(&page),
             Item::Startup | Item::MiniToolbar | Item::Language | Item::Updates => true,
             Item::Shortcut(row) => row == ShortcutRow::Capture,
@@ -343,6 +345,8 @@ pub struct Values {
     pub shortcuts: [Keys; 9],
     /// One of `INPUT_SCALES`.
     pub input_scale: u32,
+    /// One of `INTERFACE_SCALES`.
+    pub interface_scale: u32,
     /// One of `DURATIONS`.
     pub duration_ms: u32,
     /// The keyboard and the mouse on screen can be dragged into place.
@@ -363,6 +367,7 @@ impl Default for Values {
             obs_mirror: false,
             shortcuts: Default::default(),
             input_scale: INPUT_SCALES[0],
+            interface_scale: INTERFACE_SCALES[0],
             duration_ms: DURATIONS[1],
             moving_input: false,
             board: false,
@@ -399,6 +404,8 @@ pub enum Command {
     /// Gives it back the keys it had before the last change.
     UndoShortcut(ShortcutRow),
     InputScale(u32),
+    /// The size of the interface, in percent.
+    InterfaceScale(u32),
     Duration(u32),
     /// The Presentation page's own defaults: size and lifetime.
     PresentationDefaults,
@@ -687,6 +694,8 @@ pub enum Item {
     Live,
     MiniToolbar,
     ObsMirror,
+    /// The size of the whole interface: Linux only.
+    InterfaceScale,
     Shortcut(ShortcutRow),
     InputScale,
     Duration,
@@ -713,7 +722,7 @@ impl Item {
             Self::MiniToolbar => Icon::Toolbar(Action::MoreTools),
             Self::ObsMirror => Icon::Presentation,
             Self::Shortcut(row) => row.icon(),
-            Self::InputScale => Icon::Size,
+            Self::InputScale | Self::InterfaceScale => Icon::Size,
             Self::Duration => Icon::Clock,
             Self::MoveInput => Icon::Move,
             Self::Shown(shown) => shown.icon(),
@@ -730,6 +739,7 @@ impl Item {
             Self::Live => Some(Key::SettingsLiveCaptureNote),
             Self::MiniToolbar => Some(Key::SettingsMiniToolbarNote),
             Self::ObsMirror => Some(Key::SettingsObsMirrorNote),
+            Self::InterfaceScale => Some(Key::SettingsInterfaceSizeNote),
             Self::Duration => Some(Key::SettingsShapeDurationNote),
             _ => None,
         }
@@ -922,6 +932,7 @@ impl Panel {
     fn segment_names(&self, item: Item) -> Vec<String> {
         match item {
             Item::InputScale => INPUT_SCALES.iter().map(|v| self.percent(*v)).collect(),
+            Item::InterfaceScale => INTERFACE_SCALES.iter().map(|v| self.percent(*v)).collect(),
             Item::Duration => DURATIONS.iter().map(|v| self.seconds(*v)).collect(),
             Item::Field(field) => field
                 .options()
@@ -937,6 +948,9 @@ impl Panel {
             Item::InputScale => INPUT_SCALES
                 .iter()
                 .position(|v| *v == self.values.input_scale),
+            Item::InterfaceScale => INTERFACE_SCALES
+                .iter()
+                .position(|v| *v == self.values.interface_scale),
             Item::Duration => DURATIONS.iter().position(|v| *v == self.values.duration_ms),
             Item::Field(field) => {
                 let mut current = self.choice(field);
@@ -971,6 +985,7 @@ impl Panel {
             Item::ObsMirror => self.text(Key::SettingsObsMirror).into(),
             Item::Shortcut(row) => self.text(row.label()).into(),
             Item::InputScale => self.text(Key::MenuInputSize).into(),
+            Item::InterfaceScale => self.text(Key::SettingsInterfaceSize).into(),
             Item::Duration => self.text(Key::MenuShapeDuration).into(),
             Item::MoveInput => self.text(Key::MenuMoveInput).into(),
             Item::Shown(shown) => self.text(shown.label()).into(),
@@ -1033,6 +1048,7 @@ impl Panel {
             Item::Live,
             Item::MiniToolbar,
             Item::ObsMirror,
+            Item::InterfaceScale,
             Item::InputScale,
             Item::Duration,
             Item::MoveInput,
@@ -1193,7 +1209,7 @@ impl Panel {
                     0.
                 }
             }
-            Item::InputScale | Item::Duration => self.segments_width(item),
+            Item::InputScale | Item::InterfaceScale | Item::Duration => self.segments_width(item),
             Item::Language => self.names_width() + 2. * SEGMENT_PAD + CHEVRON,
             Item::Updates => self.update_button_width(),
             Item::Card(_) if !self.platform.effects() => CHEVRON,
@@ -1393,6 +1409,7 @@ impl Panel {
                             Item::Startup,
                             Item::Live,
                             Item::MiniToolbar,
+                            Item::InterfaceScale,
                             Item::Shown(Shown::Board),
                         ],
                         // Chosen here, no longer in the notification menu (Mickael, 2026-11-12).
@@ -1909,25 +1926,25 @@ impl Panel {
         }
         action
     }
+    /// The command that gives a segmented `item` its value number `index`.
+    fn segment_command(item: Item, index: usize) -> Command {
+        match item {
+            Item::InputScale => Command::InputScale(INPUT_SCALES[index]),
+            Item::InterfaceScale => Command::InterfaceScale(INTERFACE_SCALES[index]),
+            _ => Command::Duration(DURATIONS[index]),
+        }
+    }
     /// Moves the value of `item` by `steps` (negative: back).
     fn step(&mut self, item: Item, steps: i32) -> Action {
         match item {
-            Item::InputScale | Item::Duration => {
-                let count = if item == Item::InputScale {
-                    INPUT_SCALES.len()
-                } else {
-                    DURATIONS.len()
-                } as i32;
+            Item::InputScale | Item::InterfaceScale | Item::Duration => {
+                let count = self.segment_names(item).len() as i32;
                 let current = self.segment(item).unwrap_or(0) as i32;
                 let next = (current + steps).clamp(0, count - 1) as usize;
                 if next as i32 == current {
                     return Action::None;
                 }
-                Action::Command(if item == Item::InputScale {
-                    Command::InputScale(INPUT_SCALES[next])
-                } else {
-                    Command::Duration(DURATIONS[next])
-                })
+                Action::Command(Self::segment_command(item, next))
             }
             Item::Startup if (steps > 0) != self.values.startup => {
                 Action::Command(Command::Startup)
@@ -2134,21 +2151,19 @@ impl Panel {
                 }
                 Action::Command(Command::EditShortcut(row))
             }
-            Item::InputScale | Item::Duration => match self.segment_at(item, r, p) {
-                Some(index) => {
-                    let current = self.segment(item);
-                    if current == Some(index) {
-                        Action::Repaint
-                    } else {
-                        Action::Command(if item == Item::InputScale {
-                            Command::InputScale(INPUT_SCALES[index])
+            Item::InputScale | Item::InterfaceScale | Item::Duration => {
+                match self.segment_at(item, r, p) {
+                    Some(index) => {
+                        let current = self.segment(item);
+                        if current == Some(index) {
+                            Action::Repaint
                         } else {
-                            Command::Duration(DURATIONS[index])
-                        })
+                            Action::Command(Self::segment_command(item, index))
+                        }
                     }
+                    None => Action::Repaint,
                 }
-                None => Action::Repaint,
-            },
+            }
             Item::MoveInput => Action::Command(Command::MoveInput),
             Item::Shown(shown) => Action::Command(Command::Show(shown)),
             Item::Language => self.open_language_list(),

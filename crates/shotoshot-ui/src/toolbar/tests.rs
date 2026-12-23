@@ -28,7 +28,7 @@ const ENGLISH_HINTS: [&str; 41] = [
     "Redo · Ctrl+Y / Ctrl+Shift+Z",
     "Search with Google Lens · Ctrl+G",
     "Copy image · Ctrl+C",
-    "Save · Ctrl+S / Ctrl+Shift+S",
+    "Save · Ctrl+Shift+S · Ctrl+S without asking",
     "Close · Esc",
     "Box color",
     "Text color · Right-click for automatic black or white",
@@ -484,4 +484,33 @@ fn the_folded_mini_toolbar_is_one_bar_and_unfolds_to_every_button() {
     let first_action = unfolded.iter().find(|b| b.panel == 1).unwrap();
     assert_eq!(first_action.action, Action::MoreTools, "first in its bar");
     assert!(full.iter().all(|b| b.action != Action::MoreTools));
+}
+#[test]
+fn a_tool_hint_sits_beside_its_column_and_never_over_the_next_tool() {
+    let screen = Rect {
+        min: Point::default(),
+        max: Point { x: 800., y: 600. },
+    };
+    let size = Point { x: 170., y: 25. };
+    let column = |x: f64| Rect {
+        min: Point { x, y: 100. },
+        max: Point {
+            x: x + 40.,
+            y: 400.,
+        },
+    };
+    let button = |x: f64| Rect {
+        min: Point { x: x + 5., y: 105. },
+        max: Point {
+            x: x + 35.,
+            y: 135.,
+        },
+    };
+    let right = beside(button(300.), column(300.), screen, size, 1.).unwrap();
+    assert_eq!(right.min, Point { x: 346., y: 107.5 });
+    // No room at the right: the other side, still clear of the column.
+    let left = beside(button(755.), column(755.), screen, size, 1.).unwrap();
+    assert!(left.max.x < 755.);
+    let wide = Point { x: 780., y: 25. };
+    assert_eq!(beside(button(300.), column(300.), screen, wide, 1.), None);
 }

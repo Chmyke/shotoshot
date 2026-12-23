@@ -26,6 +26,7 @@ mod shortcut_setup;
 mod timing;
 mod update;
 mod x11;
+use shotoshot_ui::Tone;
 use std::{error::Error, path::PathBuf, time::Instant};
 
 /// Runs the command line; a failure the user did not ask for (not a cancelled portal
@@ -83,15 +84,15 @@ fn dispatch(args: &[String]) -> Result<(), Box<dyn Error>> {
     if args.iter().any(|a| a == QUIT) {
         return resident::quit();
     }
-    for (kind, duration) in [
-        (notice::ARG, notice::DURATION),
-        (notice::CONFIRMATION, notice::BRIEF),
+    for (kind, tone) in [
+        (notice::ARG, Tone::Failure),
+        (notice::CONFIRMATION, Tone::Done),
     ] {
         if let Some(i) = args.iter().position(|a| a == kind) {
             let message = args
                 .get(i + 1)
                 .ok_or("a message window needs its message")?;
-            return notice::show(message, duration);
+            return notice::show(message, tone);
         }
     }
     if let Some(i) = args.iter().position(|a| a == "--linux-diagnostic") {

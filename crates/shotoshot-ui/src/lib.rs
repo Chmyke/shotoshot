@@ -43,9 +43,9 @@ pub use document::placement;
 pub use host::Host;
 pub use image::Image;
 pub use overlay::{
-    ENTRY_ERROR_SIZE, SELECTION_HINT_NOTE_SIZE, SELECTION_HINT_TITLE_SIZE, SHADE, draw_notice,
-    entry_error_size, notice_size, place_hint, selection_hint_lines_in, selection_hint_size,
-    top_center,
+    ENTRY_ERROR_SIZE, SELECTION_HINT_NOTE_SIZE, SELECTION_HINT_TITLE_SIZE, SHADE, Tone,
+    draw_notice, entry_error_size, notice_size, place_hint, selection_hint_lines_in,
+    selection_hint_size, top_center,
 };
 pub use text_field::{FieldKey, TextField};
 pub use view::View;

@@ -17,6 +17,14 @@ pub fn screenshot() -> Result<Image, Box<dyn Error>> {
     screenshot_by().map(|(image, _)| image)
 }
 
+/// Where the pointer is on the root window.
+pub(crate) fn pointer() -> Result<(i32, i32), Box<dyn Error>> {
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let at = connection.query_pointer(root)?.reply()?;
+    Ok((at.root_x.into(), at.root_y.into()))
+}
+
 /// The screenshot and how its pixels came: "MIT-SHM" or "GetImage".
 pub fn screenshot_by() -> Result<(Image, &'static str), Box<dyn Error>> {
     let (connection, screen) = x11rb::connect(None)?;

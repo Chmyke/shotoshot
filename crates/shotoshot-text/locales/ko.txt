@@ -5,6 +5,7 @@ language.menu = 언어
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · 휠로 크기 조절
 tooltip.ellipse = {label} · {shortcut} · 중심에서 그리기, Alt로 자유롭게 늘이기 · 휠로 크기 조절
+tooltip.save = {label} · {shortcut} · {quick} 묻지 않고 저장
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = 이전 선택 영역으로
 capture.edit_dimensions = 크기 편집 · 수식: 800+20, 1920/2
 
 overlay.select_area = 드래그해서 영역 선택
-overlay.cancel = 취소: {shortcut}
+overlay.cancel = 전체 화면: {screen} · 취소: {shortcut}
 overlay.stroke_width == {width} px
 overlay.wheel_hint = 휠로 크기 조절
 magnifier.pick = 클릭하여 선택 · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = 로그인 시 실행
 settings.live_capture_note = 복사하거나 저장할 때까지 캡처가 계속 업데이트됩니다.
 settings.mini_toolbar = 미니 도구 모음
 settings.mini_toolbar_note = 캡처에 펜, 복사, 저장만 표시합니다. ⋯ 를 누르면 나머지가 보입니다.
+settings.interface_size = 인터페이스 크기
+settings.interface_size_note = 도구 모음, 도움말, 창에 적용됩니다. 그림 크기는 그대로입니다.
 settings.obs_mirror = OBS 미러
 settings.obs_mirror_note = OBS가 캡처할 수 있는 숨겨진 창으로, 포인터 효과, 키보드, 마우스, 도형을 보여 줍니다.
 settings.updates = 업데이트

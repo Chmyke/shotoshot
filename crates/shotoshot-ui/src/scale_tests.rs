@@ -2,7 +2,7 @@
 //! paints exactly that much larger. A size left in raw pixels breaks this test, whichever
 //! widget it hides in.
 use crate::{
-    Canvas, Capture, DimensionFields, Image, Ink, Monitor, draw_notice, notice_size,
+    Canvas, Capture, DimensionFields, Image, Ink, Monitor, Tone, draw_notice, notice_size,
     test_host::FakeHost,
     toolbar::{Action, HINT_DELAY_MS},
     top_center,
@@ -423,9 +423,11 @@ fn scene(scale: f64) -> Vec<Op> {
         .draw(&mut canvas)
         .unwrap();
 
-    let size = notice_size(&mut canvas, "Could not save", scale).unwrap();
-    let bounds = top_center(frame, size, scale);
-    draw_notice(&mut canvas, bounds, "Could not save", scale).unwrap();
+    for tone in [Tone::Failure, Tone::Done] {
+        let size = notice_size(&mut canvas, "Could not save", scale, tone).unwrap();
+        let bounds = top_center(frame, size, scale);
+        draw_notice(&mut canvas, bounds, "Could not save", scale, tone).unwrap();
+    }
     canvas.ops
 }
 

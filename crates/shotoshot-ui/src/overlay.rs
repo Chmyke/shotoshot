@@ -363,7 +363,11 @@ impl Capture {
             .find(|b| b.action == action && b.bounds == bounds)
         {
             let screen = self.screen_at(self.pointer);
-            toolbar::draw_hint(canvas, &button, screen, opacity, self.ui_scale())?;
+            let panel = self
+                .toolbar_panels()
+                .into_iter()
+                .find(|panel| button.panel == 0 && panel.contains_rect(button.bounds));
+            toolbar::draw_hint(canvas, &button, panel, screen, opacity, self.ui_scale())?;
         }
         Ok(())
     }
@@ -411,7 +415,8 @@ impl Capture {
         }
     }
     /// A dark badge holding `label`, below and right of the pointer at `reach` past it, kept
-    /// inside the frame.
+    /// inside the frame; on another side when it would cover the toolbar, the size badge
+    /// or what is selected.
     fn draw_pointer_badge<C: Canvas>(
         &self,
         canvas: &mut C,
@@ -421,18 +426,45 @@ impl Capture {
         let s = self.ui_scale();
         let center = self.pointer;
         let size = width_label_size(canvas.measure_text(label, 12. * s)?, s);
-        let min = Point {
-            x: (center.x + reach + 10. * s)
-                .min(self.image.width as f64 - size.x)
-                .max(0.),
-            y: (center.y + 10. * s)
-                .min(self.image.height as f64 - size.y)
-                .max(0.),
+        let place = |left: bool, above: bool| {
+            let x = if left {
+                center.x - reach - 10. * s - size.x
+            } else {
+                center.x + reach + 10. * s
+            };
+            let y = if above {
+                center.y - 10. * s - size.y
+            } else {
+                center.y + 10. * s
+            };
+            let min = Point {
+                x: x.min(self.image.width as f64 - size.x).max(0.),
+                y: y.min(self.image.height as f64 - size.y).max(0.),
+            };
+            Rect {
+                min,
+                max: min + size,
+            }
         };
-        let bounds = Rect {
-            min,
-            max: min + size,
+        let mut kept_clear = self.toolbar_panels();
+        kept_clear.extend(self.dimensions_bounds());
+        kept_clear.extend(self.screen_button_bounds());
+        // The text just typed, the shape just drawn. Views move them; a board has no hint to
+        // place around them.
+        if self.views.is_empty() {
+            kept_clear.extend(self.editor.selection_bounds());
+        }
+        let clear = |r: &Rect| {
+            kept_clear.iter().all(|k| {
+                r.max.x <= k.min.x || k.max.x <= r.min.x || r.max.y <= k.min.y || k.max.y <= r.min.y
+            })
         };
+        let bounds = [(false, false), (true, false), (false, true), (true, true)]
+            .map(|(left, above)| place(left, above))
+            .into_iter()
+            .find(clear)
+            .unwrap_or_else(|| place(false, false));
+        let min = bounds.min;
         canvas.fill_round_rect(bounds, 4. * s, Ink::solid([25, 25, 25]))?;
         canvas.text(
             label,
@@ -608,10 +640,17 @@ pub const SELECTION_HINT_NOTE_SIZE: f64 = 11.;
 
 /// The selection hint's title and note in `language`.
 pub fn selection_hint_lines_in(language: Language) -> [String; 2] {
-    let esc = [("shortcut", tr_in(language, Key::KeyEsc))];
+    let keys = [
+        (
+            "screen",
+            crate::shortcut_label_in(toolbar::FULL_SCREEN_KEY, false, false, language),
+        ),
+        ("shortcut", tr_in(language, Key::KeyEsc).to_owned()),
+    ];
+    let keys = keys.each_ref().map(|(name, key)| (*name, key.as_str()));
     [
         Text::new_in(language, Key::OverlaySelectArea).to_string(),
-        Text::with_in(language, Key::OverlayCancel, &esc).to_string(),
+        Text::with_in(language, Key::OverlayCancel, &keys).to_string(),
     ]
 }
 /// Size of the selection hint whose lines measure `title` and `note`: 10 px each side of
@@ -702,24 +741,63 @@ pub fn notice_size<C: Canvas>(
     canvas: &mut C,
     message: &str,
     scale: f64,
+    tone: Tone,
 ) -> Result<Point, C::Error> {
-    Ok(canvas.measure_text(message, NOTICE_SIZE * scale)? + NOTICE_PADDING * (2. * scale))
+    let mark = Point {
+        x: tone.mark() * scale,
+        y: 0.,
+    };
+    Ok(canvas.measure_text(message, NOTICE_SIZE * scale)? + NOTICE_PADDING * (2. * scale) + mark)
 }
-/// An error message box filling `bounds` (see `notice_size`), for failures shown on
+/// What a message box says, by its text's colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Failure,
+    /// Something under way.
+    News,
+    /// Something done: a green tick opens the message.
+    Done,
+}
+impl Tone {
+    /// The room its mark takes before the text, in logical pixels.
+    fn mark(self) -> f64 {
+        if self == Self::Done { 21. } else { 0. }
+    }
+}
+/// A message box filling `bounds` (see `notice_size`), for messages shown on
 /// platforms without a native message window.
 pub fn draw_notice<C: Canvas>(
     canvas: &mut C,
     bounds: Rect,
     message: &str,
     scale: f64,
+    tone: Tone,
 ) -> Result<(), C::Error> {
     canvas.fill_round_rect(bounds, 5. * scale, Ink::with_alpha([25, 25, 28], 0.94))?;
     let text = Rect {
-        min: bounds.min + NOTICE_PADDING * scale,
+        min: bounds.min
+            + NOTICE_PADDING * scale
+            + Point {
+                x: tone.mark() * scale,
+                y: 0.,
+            },
         max: bounds.max,
     };
+    if tone == Tone::Done {
+        let at = |x: f64, y: f64| Point {
+            x: bounds.min.x + (NOTICE_PADDING.x + x) * scale,
+            y: bounds.center().y + y * scale,
+        };
+        let green = Ink::solid([92, 200, 130]);
+        canvas.line(at(0., 0.5), at(4., 4.5), green, 2. * scale)?;
+        canvas.line(at(4., 4.5), at(12., -4.5), green, 2. * scale)?;
+    }
     let size = NOTICE_SIZE * scale;
-    canvas.text(message, text, size, Ink::solid([255, 160, 150]))
+    let ink = match tone {
+        Tone::Failure => [255, 160, 150],
+        Tone::News | Tone::Done => [240, 240, 244],
+    };
+    canvas.text(message, text, size, Ink::solid(ink))
 }
 /// `size` centred horizontally near the top of `screen`, kept inside it; margins are in
 /// logical pixels at `scale`.
@@ -801,7 +879,10 @@ mod tests {
     fn english_hint_texts_are_unchanged() {
         assert_eq!(
             selection_hint_lines_in(Language::En),
-            ["Drag to select an area", "Esc to cancel"]
+            [
+                "Drag to select an area",
+                "F for the whole screen · Esc to cancel"
+            ]
         );
         assert_eq!(magnifier_hint_in(Language::En), "Click to pick · Esc");
         assert_eq!(width_label_in(Language::En, 12.), "12 px");

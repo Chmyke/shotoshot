@@ -12,7 +12,7 @@ fn writes_the_shotoshot_header_and_still_reads_the_pre_rename_one() {
     let oldest = Settings::decode("shotshot-settings-1\n3\n65\n1\n43,3a,2f,e9\n").unwrap();
     assert_eq!((oldest.modifiers, oldest.key), (3, 65));
     assert!(Settings::decode(&encoded.replacen("shotoshot-", "other-", 1)).is_err());
-    assert!(Settings::decode(&encoded.replacen("-22\n", "-23\n", 1)).is_err());
+    assert!(Settings::decode(&encoded.replacen("-22\n", "-24\n", 1)).is_err());
 }
 #[test]
 fn board_fields_roundtrip_and_older_files_get_defaults() {
@@ -961,6 +961,7 @@ fn unicode_settings_roundtrip() {
         wheel_learned: true,
         mini_toolbar: true,
         toolbar_unfolded: true,
+        interface_scale: 150,
     };
     assert_eq!(Settings::decode(&s.encode()).unwrap(), s);
 }
@@ -984,4 +985,36 @@ fn empty_folder_roundtrip() {
         Settings::decode(&Settings::default().encode()).unwrap(),
         Settings::default()
     );
+}
+#[test]
+fn the_interface_size_roundtrips_and_the_usual_one_keeps_the_former_format() {
+    for scale in INTERFACE_SCALES {
+        let settings = Settings {
+            interface_scale: scale,
+            ..Default::default()
+        };
+        let encoded = settings.encode();
+        let format = if scale == 100 { "22" } else { "23" };
+        assert!(encoded.starts_with(&format!("shotoshot-settings-{format}\n")));
+        assert_eq!(Settings::decode(&encoded).unwrap(), settings);
+    }
+    let odd = Settings {
+        interface_scale: 150,
+        ..Default::default()
+    };
+    let odd = odd.encode();
+    assert!(Settings::decode(&(odd.trim_end_matches("150\n").to_owned() + "900\n")).is_err());
+}
+/// Format 22 was missing from the list that spared Alt+F: chosen again, it went back to Alt+A
+/// at every start.
+#[test]
+fn an_arrow_shortcut_set_to_alt_f_survives_every_current_format() {
+    for interface_scale in [100, 150] {
+        let mut settings = Settings {
+            interface_scale,
+            ..Default::default()
+        };
+        settings.presentation.shape_shortcuts[0] = OLD_ARROW_SHORTCUT;
+        assert_eq!(Settings::decode(&settings.encode()).unwrap(), settings);
+    }
 }

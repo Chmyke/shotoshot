@@ -89,6 +89,10 @@ impl Presenter {
     pub fn new() -> Self {
         Self::default()
     }
+    /// The frame on screen is lost: the next one is presented whole, even if it is the same.
+    pub fn forget(&mut self) {
+        *self = Self::default();
+    }
     /// What a buffer of `age` (softbuffer's: 0 for unknown contents, n for the frame presented
     /// n frames ago) needs for `frame`, of `frame_size`, shown in a buffer of `buffer_size`;
     /// `None` when the frame on screen is this one already.

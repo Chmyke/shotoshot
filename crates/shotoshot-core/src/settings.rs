@@ -280,7 +280,12 @@ pub struct Settings {
     pub mini_toolbar: bool,
     /// The mini toolbar was left unfolded: the next capture opens unfolded too.
     pub toolbar_unfolded: bool,
+    /// Size of the interface in percent, on top of the screen's own scale: one of
+    /// `INTERFACE_SCALES`. Annotations keep their size.
+    pub interface_scale: u32,
 }
+/// The interface sizes offered, in percent.
+pub const INTERFACE_SCALES: [u32; 4] = [100, 125, 150, 200];
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -310,6 +315,7 @@ impl Default for Settings {
             wheel_learned: false,
             mini_toolbar: false,
             toolbar_unfolded: false,
+            interface_scale: INTERFACE_SCALES[0],
         }
     }
 }
@@ -363,6 +369,7 @@ impl Settings {
             Some("20") => 33,
             Some("21") => 34,
             Some("22") => 35,
+            Some("23") => 36,
             _ => 0,
         };
         if fields.len() != expected_len {
@@ -390,12 +397,11 @@ impl Settings {
             // An arrow left on the old default follows the editor's letter, unless Alt+A
             // already draws another shape. Formats 11 and later keep an Alt+F chosen since.
             let arrow = DEFAULT_SHAPE_SHORTCUTS[0];
-            // PITFALL: every format from 11 on is listed; the next version goes here too, or
-            // its users' Alt+F arrow would be migrated away on every load.
-            if !matches!(
-                version,
-                Some("11" | "12" | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21")
-            ) && presentation.shape_shortcuts[0] == OLD_ARROW_SHORTCUT
+            let before_11 = version
+                .and_then(|v| v.parse::<u32>().ok())
+                .is_none_or(|v| v < 11);
+            if before_11
+                && presentation.shape_shortcuts[0] == OLD_ARROW_SHORTCUT
                 && !presentation.shape_shortcuts.contains(&arrow)
             {
                 presentation.shape_shortcuts[0] = arrow;
@@ -519,6 +525,13 @@ impl Settings {
             Some(&"1") => true,
             Some(_) => return Err("Invalid mini toolbar fold".into()),
         };
+        let interface_scale = match fields.get(35) {
+            None => INTERFACE_SCALES[0],
+            Some(value) => INTERFACE_SCALES
+                .into_iter()
+                .find(|scale| scale.to_string() == *value)
+                .ok_or("Invalid interface size")?,
+        };
         Ok(Self {
             instant_shortcut,
             start_with_windows: match fields.get(18) {
@@ -574,6 +587,7 @@ impl Settings {
             wheel_learned,
             mini_toolbar,
             toolbar_unfolded,
+            interface_scale,
         })
     }
     /// A board shortcut needs Ctrl or Alt so that typing never toggles the board. A refusal
@@ -590,7 +604,14 @@ impl Settings {
         }
         Ok(())
     }
+    /// The file's text. Format 23 only adds the interface size, so a file at the usual size
+    /// stays in format 22: a version from before the setting still reads it.
     pub fn encode(&self) -> String {
+        let (version, interface_scale) = if self.interface_scale == INTERFACE_SCALES[0] {
+            (22, String::new())
+        } else {
+            (23, format!("{}\n", self.interface_scale))
+        };
         let folder = encode_folder(&self.folder)
             .iter()
             .map(|v| format!("{v:x}"))
@@ -598,7 +619,7 @@ impl Settings {
             .join(",");
         let color = |[red, green, blue]: [u8; 3]| format!("{red:02x}{green:02x}{blue:02x}");
         format!(
-            "{HEADER}22\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{},{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
+            "{HEADER}{version}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{},{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{},{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{interface_scale}",
             self.modifiers,
             self.key,
             u8::from(self.legacy_style),

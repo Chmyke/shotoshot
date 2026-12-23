@@ -2,6 +2,14 @@
 
 What changed in each version of Shotoshot, newest first.
 
+## 0.3.58 · 2026-12-23
+
+- On Linux, Shotoshot finally answers you: on X11 desktops its messages stayed blank or vanished in a blink. "Copied" and "saved" now show up at the bottom of the screen, green tick included, without grabbing your keyboard.
+- The mouse can take a nap: F grabs the whole screen, the arrows move your selection, Ctrl+arrows resize it, and Ctrl+A picks up everything you have drawn.
+- On Linux, Settings now has an Interface size, up to 200 %: larger toolbars, hints and windows, for tired eyes and very sharp screens.
+- Hints learned some manners: they no longer sit on the next tool or on the text you just typed, and you can draw inside a tiny selection without resizing it by accident.
+- An Arrow tool set to Alt+F now stays on Alt+F: it used to forget at every start.
+
 ## 0.3.57 · 2026-12-17
 
 - The live magnifier lost the thin light line that circled it over dark backgrounds: it now melts into the screen, edge included.

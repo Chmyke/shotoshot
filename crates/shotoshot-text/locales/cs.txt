@@ -5,6 +5,7 @@ language.menu = Jazyk
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Kolečko mění velikost
 tooltip.ellipse = {label} · {shortcut} · Kreslí se od středu, Alt ji roztáhne · Kolečko mění velikost
+tooltip.save = {label} · {shortcut} · {quick} bez dotazu
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = Zpět na předchozí výběr
 capture.edit_dimensions = Upravit rozměry · výrazy: 800+20, 1920/2
 
 overlay.select_area = Tažením vyberte oblast
-overlay.cancel = {shortcut} zruší
+overlay.cancel = {screen} celá obrazovka · {shortcut} zruší
 overlay.stroke_width == {width} px
 overlay.wheel_hint = Kolečko mění velikost
 magnifier.pick = Klik nabere · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = Spouštět po přihlášení
 settings.live_capture_note = Snímek se aktualizuje, dokud ho nezkopírujete nebo neuložíte.
 settings.mini_toolbar = Mini panel nástrojů
 settings.mini_toolbar_note = Snímky ukazují jen pero, kopírování a uložení. ⋯ ukáže zbytek.
+settings.interface_size = Velikost rozhraní
+settings.interface_size_note = Panely, nápovědy a okna Shotoshotu. Kresby si velikost ponechají.
 settings.obs_mirror = Zrcadlo OBS
 settings.obs_mirror_note = Skryté okno, které může OBS zachytávat, s efekty ukazatele, klávesnicí, myší a tvary.
 settings.updates = Aktualizace

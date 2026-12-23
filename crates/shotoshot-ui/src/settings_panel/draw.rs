@@ -373,7 +373,7 @@ impl Panel {
             Item::MiniToolbar => switch(canvas, control, self.values.mini_toolbar, scale),
             Item::ObsMirror => switch(canvas, control, self.values.obs_mirror, scale),
             Item::Shortcut(row_item) => self.paint_keys(canvas, row_item, control, scale),
-            Item::InputScale | Item::Duration => {
+            Item::InputScale | Item::InterfaceScale | Item::Duration => {
                 self.paint_segments(canvas, zone.item, control, scale)
             }
             Item::MoveInput => switch(canvas, control, self.values.moving_input, scale),

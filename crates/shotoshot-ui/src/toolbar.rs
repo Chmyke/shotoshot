@@ -302,7 +302,6 @@ fn named_keys(action: Action) -> Vec<(u32, bool, bool)> {
     match action {
         Action::Copy => vec![(67, true, false)],
         Action::Redo => vec![(89, true, false), REDO_ALTERNATE],
-        Action::Save => vec![QUICK_SAVE, (83, true, true)],
         Action::FullScreen => vec![(FULL_SCREEN_KEY, false, false)],
         // Undo brings a cleared board back.
         Action::ClearBoard => named_keys(Action::Undo),
@@ -327,6 +326,17 @@ pub(crate) fn tooltip_in(button: &Button, language: Language) -> String {
 /// A label with a `{shortcut}` places the keys itself; any other is followed by them through the
 /// `tooltip.with_shortcut` template, or stands alone when the action has no key.
 fn hint_in(label: Key, action: Action, language: Language) -> String {
+    if action == Action::Save {
+        // Two ways to save: what tells them apart is said, not left to be tried.
+        let [quick, choose] = [QUICK_SAVE, (83, true, true)]
+            .map(|(key, ctrl, shift)| crate::shortcut_label_in(key, ctrl, shift, language));
+        let args = [
+            ("label", tr_in(language, label)),
+            ("shortcut", choose.as_str()),
+            ("quick", quick.as_str()),
+        ];
+        return Text::with_in(language, Key::TooltipSave, &args).to_string();
+    }
     let keys = if KEYLESS_LABELS.contains(&label) {
         Vec::new()
     } else {
@@ -690,24 +700,25 @@ pub fn draw<C: Canvas>(
     }
     Ok(())
 }
+/// The hint of `button`. In the tools' `column` it sits beside it: under its button it would
+/// hide the next tool.
 pub(crate) fn draw_hint<C: Canvas>(
     canvas: &mut C,
     button: &Button,
+    column: Option<Rect>,
     screen: Rect,
     opacity: f32,
     scale: f64,
 ) -> Result<(), C::Error> {
     let label = tooltip(button);
     let extent = canvas.measure_text(&label, 12. * scale)?;
-    let hint = tooltip_bounds(
-        button.bounds,
-        screen,
-        Point {
-            x: extent.x + 18. * scale,
-            y: 25. * scale,
-        },
-        scale,
-    );
+    let size = Point {
+        x: extent.x + 18. * scale,
+        y: 25. * scale,
+    };
+    let hint = column
+        .and_then(|column| beside(button.bounds, column, screen, size, scale))
+        .unwrap_or_else(|| tooltip_bounds(button.bounds, screen, size, scale));
     canvas.fill_round_rect(hint, 4. * scale, Ink::with_alpha([32, 32, 32], opacity))?;
     canvas.text(
         &label,
@@ -723,6 +734,31 @@ pub(crate) fn draw_hint<C: Canvas>(
         Ink::with_alpha([245, 245, 245], opacity),
     )?;
     Ok(())
+}
+/// A box of `size` beside `column`, level with its `button`, on the side with room: right
+/// first; `None` when neither has any on `screen`.
+fn beside(button: Rect, column: Rect, screen: Rect, size: Point, scale: f64) -> Option<Rect> {
+    let (edge, gap) = (4. * scale, 6. * scale);
+    let right = column.max.x + gap;
+    let left = column.min.x - gap - size.x;
+    let x = if right + size.x <= screen.max.x - edge {
+        right
+    } else if left >= screen.min.x + edge {
+        left
+    } else {
+        return None;
+    };
+    let min = Point {
+        x,
+        y: (button.center().y - size.y / 2.).clamp(
+            screen.min.y + edge,
+            (screen.max.y - size.y - edge).max(screen.min.y + edge),
+        ),
+    };
+    Some(Rect {
+        min,
+        max: min + size,
+    })
 }
 /// A box of `size` under `button` (above it at the bottom of `screen`), with margins in
 /// logical pixels at `scale`.

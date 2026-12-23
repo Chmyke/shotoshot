@@ -67,6 +67,9 @@ pub enum CursorKind {
     ResizeWe,
 }
 
+/// Annotations after which "Scroll to resize" no longer shows in this capture.
+const WHEEL_HINT_OBJECTS: usize = 3;
+
 pub struct Capture {
     pub hover_hint: HoverHint,
     pub toolbar_motion: Motion,
@@ -96,6 +99,9 @@ pub struct Capture {
     pub width_preview: bool,
     /// Shows "Scroll to resize" by the pointer of a drawing tool, until the first wheel notch.
     pub wheel_hint: bool,
+    /// Where the pointer lay when a key framed the region: "Scroll to resize", shown there next
+    /// to the region's size, would read as resizing the region. It waits for the pointer to move.
+    framed_at: Option<Point>,
     pub(crate) wheel_travel: crate::wheel::Notches,
     pub region_resize: Option<usize>,
     pub toolbar_visible: bool,
@@ -106,6 +112,9 @@ pub struct Capture {
     pub picker: Option<crate::color_picker::ColorPicker>,
     /// Monitors in frame coordinates; empty when the frame is a single screen at 100 %.
     pub monitors: Vec<Monitor>,
+    /// Size of the interface the user chose, on top of the monitor's scale (1: the usual
+    /// one). Annotations do not follow it.
+    pub interface_size: f64,
     /// Interface scale the current stroke width and text size were chosen at.
     style_scale: f64,
     /// Selection replaced by the full-screen button, and the screen it applied.
@@ -174,6 +183,7 @@ impl Capture {
             bucket: false,
             width_preview: false,
             wheel_hint: false,
+            framed_at: None,
             wheel_travel: Default::default(),
             region_resize: None,
             toolbar_visible: true,
@@ -181,6 +191,7 @@ impl Capture {
             toolbar_unfolded: false,
             picker: None,
             monitors: Vec::new(),
+            interface_size: 1.,
             style_scale: 1.,
             screen_toggle: None,
             board: false,
@@ -225,6 +236,10 @@ impl Capture {
     /// Interface scale: that of the screen under the region, or under the pointer before a
     /// selection. Every interface size is in 96-DPI logical pixels multiplied by it.
     pub fn ui_scale(&self) -> f64 {
+        self.screen_scale() * self.interface_size
+    }
+    /// The scale of that screen alone, which annotations follow.
+    fn screen_scale(&self) -> f64 {
         let anchor = self.region.map_or(self.pointer, |r| r.center());
         // Windows offers 100 % to 500 %; anything else is a platform misreport.
         match self.monitor_at(anchor) {
@@ -236,8 +251,8 @@ impl Capture {
     /// current stroke width, eraser and text size, so an annotation looks the
     /// same at every scale.
     pub(crate) fn adopt_scale(&mut self) {
-        let scale = self.ui_scale();
-        self.editor.ui_scale = scale / self.zoom_at_pointer();
+        self.editor.ui_scale = self.pick_scale();
+        let scale = self.screen_scale();
         if scale == self.style_scale {
             return;
         }
@@ -363,10 +378,12 @@ impl Capture {
     pub fn toolbar_bounds(&self) -> Option<Rect> {
         toolbar::bounds(&self.buttons(), self.ui_scale())
     }
-    pub fn toolbar_contains(&self, p: Point) -> bool {
+    /// The toolbar's panels on screen: the tools, the actions.
+    pub(crate) fn toolbar_panels(&self) -> Vec<Rect> {
         toolbar::panels(&self.buttons(), self.ui_scale())
-            .iter()
-            .any(|r| r.contains(p))
+    }
+    pub fn toolbar_contains(&self, p: Point) -> bool {
+        self.toolbar_panels().iter().any(|r| r.contains(p))
     }
     /// The colour the toolbar marks: the wheel's while it is open, `text` (the open text
     /// field's colour) while typing, else the drawing colour.
@@ -382,11 +399,21 @@ impl Capture {
             y: p.y.clamp(0., self.image.height as f64),
         }
     }
+    /// The region handle a press at `p` grabs: the nearest one in reach. Inside a small
+    /// region the reach shrinks with it, so that its middle still draws.
     pub(crate) fn region_handle(&self, p: Point) -> Option<usize> {
-        self.region
-            .map(region_handles)?
+        let region = self.region?;
+        let mut reach = 8. * self.ui_scale();
+        if region.contains(p) {
+            reach = reach.min(region.size().x.min(region.size().y) / 4.);
+        }
+        region_handles(region)
             .iter()
-            .position(|h| (*h - p).length() <= 8. * self.ui_scale())
+            .map(|h| (*h - p).length())
+            .enumerate()
+            .filter(|(_, distance)| *distance <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(index, _)| index)
     }
     pub fn sample_color(&self, p: Point) -> [u8; 3] {
         let x = p.x.clamp(0., (self.image.width - 1) as f64) as usize;
@@ -551,11 +578,14 @@ impl Capture {
     /// The wheel hint shows where a wheel notch would resize the tool about to draw.
     pub(crate) fn wheel_hint_visible(&self) -> bool {
         self.wheel_hint
+            && self.framed_at != Some(self.pointer)
             && !self.bucket
             && !self.eyedropper
             && self.picker.is_none()
             && self.region.is_some()
             && !self.selecting
+            // Seen while drawing the first few: past them it would only be in the way.
+            && self.editor.objects().len() < WHEEL_HINT_OBJECTS
             // Nothing to resize: the select tool, and the blur, whose strength is its zone's.
             && !matches!(self.editor.tool, Tool::Select | Tool::Blur)
             && !self.toolbar_contains(self.pointer)
@@ -771,8 +801,19 @@ impl Capture {
                     .then_with(|| distance(a.bounds).total_cmp(&distance(b.bounds)))
             })
     }
-    /// Fills the screen containing the button, or restores the replaced region.
+    /// Fills the screen containing the button, or restores the replaced region. Before any
+    /// region, selects the pointer's whole screen: the keyboard's way to start.
     pub(crate) fn toggle_screen(&mut self) {
+        if self.awaiting_region() {
+            self.region = Some(self.screen_at(self.pointer));
+            self.framed_at = Some(self.pointer);
+            self.selecting = false;
+            self.adopt_scale();
+            return;
+        }
+        if self.selecting {
+            return;
+        }
         let Some(region) = self.region else {
             return;
         };
@@ -786,6 +827,34 @@ impl Capture {
         let screen = self.screen_at(anchor);
         self.screen_toggle = Some((region, screen));
         self.region = Some(screen);
+    }
+    /// Moves the region by `by`, or its right and bottom edges alone when `resize`: what the
+    /// arrow keys do with no annotation selected. It stays on the frame, 2 pixels at least.
+    pub(crate) fn nudge_region(&mut self, by: Point, resize: bool) {
+        let Some(r) = self.region.filter(|_| !self.selecting && !self.board) else {
+            return;
+        };
+        self.framed_at = Some(self.pointer);
+        let (width, height) = (self.image.width as f64, self.image.height as f64);
+        self.region = Some(if resize {
+            Rect {
+                min: r.min,
+                max: Point {
+                    x: (r.max.x + by.x).clamp((r.min.x + 2.).min(width), width),
+                    y: (r.max.y + by.y).clamp((r.min.y + 2.).min(height), height),
+                },
+            }
+        } else {
+            let size = r.size();
+            let min = Point {
+                x: (r.min.x + by.x).clamp(0., (width - size.x).max(0.)),
+                y: (r.min.y + by.y).clamp(0., (height - size.y).max(0.)),
+            };
+            Rect {
+                min,
+                max: min + size,
+            }
+        });
     }
     /// The topmost text a click of the text tool at frame point `p` edits.
     pub fn text_at(&self, p: Point) -> Option<&Object> {

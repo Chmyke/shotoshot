@@ -5,6 +5,7 @@ language.menu = Мова
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Коліщатко змінює розмір
 tooltip.ellipse = {label} · {shortcut} · Малюється від центру, Alt розтягує · Коліщатко змінює розмір
+tooltip.save = {label} · {shortcut} · {quick} без запитань
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = Повернути попереднє виділен
 capture.edit_dimensions = Змінити розміри · вирази: 800+20, 1920/2
 
 overlay.select_area = Протягніть, щоб виділити область
-overlay.cancel = {shortcut}: скасувати
+overlay.cancel = {screen}: увесь екран · {shortcut}: скасувати
 overlay.stroke_width == {width} px
 overlay.wheel_hint = Коліщатко змінює розмір
 magnifier.pick = Клік: взяти · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = Запускати під час входу
 settings.live_capture_note = Знімок оновлюється, доки ви його не скопіюєте або не збережете.
 settings.mini_toolbar = Міні-панель інструментів
 settings.mini_toolbar_note = У знімку видно лише перо, копіювання та збереження. ⋯ покаже решту.
+settings.interface_size = Розмір інтерфейсу
+settings.interface_size_note = Панелі, підказки та вікна Shotoshot. Малюнки зберігають розмір.
 settings.obs_mirror = Дзеркало OBS
 settings.obs_mirror_note = Приховане вікно, яке може захоплювати OBS, з ефектами вказівника, клавіатурою, мишею та фігурами.
 settings.updates = Оновлення

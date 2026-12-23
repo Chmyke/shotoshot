@@ -5,6 +5,7 @@ language.menu = 语言
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · 滚轮调整大小
 tooltip.ellipse = {label} · {shortcut} · 从中心绘制，按 Alt 自由拉伸 · 滚轮调整大小
+tooltip.save = {label} · {shortcut} · {quick} 直接保存
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = 恢复上一个选区
 capture.edit_dimensions = 编辑尺寸 · 表达式：800+20, 1920/2
 
 overlay.select_area = 拖动以选择区域
-overlay.cancel = {shortcut} 取消
+overlay.cancel = {screen} 选择整个屏幕 · {shortcut} 取消
 overlay.stroke_width == {width} px
 overlay.wheel_hint = 滚轮调整大小
 magnifier.pick = 单击取色 · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = 登录时启动
 settings.live_capture_note = 截图会持续更新，直到你复制或保存它。
 settings.mini_toolbar = 迷你工具栏
 settings.mini_toolbar_note = 截图只显示画笔、复制和保存。⋯ 显示其余工具。
+settings.interface_size = 界面大小
+settings.interface_size_note = 工具栏、提示和 Shotoshot 窗口。绘制内容的大小不变。
 settings.obs_mirror = OBS 镜像
 settings.obs_mirror_note = 一个供 OBS 捕获的隐藏窗口，显示指针效果、键盘、鼠标和图形。
 settings.updates = 更新

@@ -45,6 +45,7 @@ use winit::{
         },
         wayland::WindowAttributesExtWayland,
     },
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::{Cursor, CursorIcon, CustomCursor, Fullscreen, Window, WindowAttributes, WindowId},
 };
 
@@ -433,7 +434,9 @@ fn start(
 
 /// Shows the opaque `frame` in `window`, scaled to its size (1:1 on one monitor): only
 /// what changed since the frame on screen is copied and handed to the compositor, and a
-/// frame equal to it is not presented at all.
+/// frame equal to it is not presented at all, except on X11: that server keeps no copy of a
+/// window, so a redraw may mean that it lost the pixels (painted before the window was
+/// mapped, or uncovered) and an equal frame is presented whole.
 pub(crate) fn present(
     presenter: &mut Presenter,
     frame: &Pixmap,
@@ -449,7 +452,13 @@ pub(crate) fn present(
     let buffer_size = (size.width, size.height);
     let mut buffer = surface.buffer_mut()?;
     // Opaque frame: premultiplied RGBA equals straight RGB.
-    let Some(plan) = presenter.plan(frame.data(), frame_size, buffer_size, buffer.age()) else {
+    let age = buffer.age();
+    let mut plan = presenter.plan(frame.data(), frame_size, buffer_size, age);
+    if plan.is_none() && on_x11(window) {
+        presenter.forget();
+        plan = presenter.plan(frame.data(), frame_size, buffer_size, age);
+    }
+    let Some(plan) = plan else {
         return Ok(());
     };
     let refresh = plan.refresh.to_buffer(frame_size, buffer_size);
@@ -476,6 +485,15 @@ pub(crate) fn present(
     buffer.present_with_damage(&[damage])?;
     presenter.shown(frame.data(), &plan);
     Ok(())
+}
+
+fn on_x11(window: &Window) -> bool {
+    window.window_handle().is_ok_and(|handle| {
+        matches!(
+            handle.as_raw(),
+            RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)
+        )
+    })
 }
 
 /// The desktop squeezed to `width` × `height` (nearest pixel) under its shade: what a
@@ -631,6 +649,7 @@ impl Editor {
         self.capture.editor.style.width = self.settings.capture_stroke_width as f64;
         self.capture.editor.eraser_size = self.settings.capture_eraser_size as f64;
         self.capture.wheel_hint = !self.settings.wheel_learned;
+        self.capture.interface_size = settings::factor(&self.settings);
         self.capture
             .use_mini_toolbar(self.settings.mini_toolbar, self.settings.toolbar_unfolded);
         // No live capture on Linux yet: no button for it, and F2 does nothing.
@@ -1710,7 +1729,13 @@ impl ApplicationHandler for Editor {
                     self.redraw();
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            // Synthetic: a key already held when the window opened (the capture shortcut, Ctrl+C),
+            // which X11 reports again; the user did not press it here.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => {
                 let vk = keymap::virtual_key(&event.logical_key, event.physical_key);
                 self.key(vk, event.text.as_deref(), event_loop);
                 self.redraw();

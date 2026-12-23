@@ -5,6 +5,7 @@ language.menu = 語言
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · 滾輪調整大小
 tooltip.ellipse = {label} · {shortcut} · 從中心繪製，按 Alt 自由拉伸 · 滾輪調整大小
+tooltip.save = {label} · {shortcut} · {quick} 直接儲存
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = 還原上一個選取範圍
 capture.edit_dimensions = 編輯尺寸 · 運算式：800+20, 1920/2
 
 overlay.select_area = 拖曳以選取區域
-overlay.cancel = {shortcut} 取消
+overlay.cancel = {screen} 選取整個螢幕 · {shortcut} 取消
 overlay.stroke_width == {width} px
 overlay.wheel_hint = 滾輪調整大小
 magnifier.pick = 按一下取色 · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = 登入時啟動
 settings.live_capture_note = 擷取畫面會持續更新，直到你複製或儲存為止。
 settings.mini_toolbar = 迷你工具列
 settings.mini_toolbar_note = 擷取畫面只顯示畫筆、複製和儲存。⋯ 顯示其餘工具。
+settings.interface_size = 介面大小
+settings.interface_size_note = 工具列、提示和 Shotoshot 視窗。繪製內容的大小不變。
 settings.obs_mirror = OBS 鏡像
 settings.obs_mirror_note = 一個供 OBS 擷取的隱藏視窗，顯示指標效果、鍵盤、滑鼠和圖形。
 settings.updates = 更新

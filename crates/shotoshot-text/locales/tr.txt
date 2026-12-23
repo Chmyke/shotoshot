@@ -5,6 +5,7 @@ language.menu = Dil
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Boyut için tekerleği çevirin
 tooltip.ellipse = {label} · {shortcut} · Merkezden çizilir, germek için Alt · Boyut için tekerleği çevirin
+tooltip.save = {label} · {shortcut} · {quick} sormadan
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = Önceki seçime dön
 capture.edit_dimensions = Boyutları düzenle · ifadeler: 800+20, 1920/2
 
 overlay.select_area = Alan seçmek için sürükleyin
-overlay.cancel = İptal için {shortcut}
+overlay.cancel = Tüm ekran için {screen} · İptal için {shortcut}
 overlay.stroke_width == {width} px
 overlay.wheel_hint = Boyut için tekerleği çevirin
 magnifier.pick = Tıklayıp alın · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = Oturum açılınca başlat
 settings.live_capture_note = Yakalama, kopyalayana veya kaydedene kadar güncellenir.
 settings.mini_toolbar = Mini araç çubuğu
 settings.mini_toolbar_note = Yakalamalarda yalnızca kalem, kopyala ve kaydet görünür. ⋯ gerisini gösterir.
+settings.interface_size = Arayüz boyutu
+settings.interface_size_note = Araç çubukları, ipuçları ve Shotoshot pencereleri. Çizimlerin boyutu değişmez.
 settings.obs_mirror = OBS aynası
 settings.obs_mirror_note = OBS’nin yakalayabileceği gizli bir pencere: işaretçi efektleri, klavye, fare ve şekiller.
 settings.updates = Güncellemeler

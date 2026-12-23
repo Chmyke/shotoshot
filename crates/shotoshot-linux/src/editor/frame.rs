@@ -6,7 +6,7 @@
 //! The capture's pixels are under it already (the backdrop, shaded or not).
 use shotoshot_core::{Point, Rect};
 use shotoshot_ui::{
-    Canvas, Capture, DimensionFields, TextField, draw_notice, fingerprint::Fingerprint,
+    Canvas, Capture, DimensionFields, TextField, Tone, draw_notice, fingerprint::Fingerprint,
     notice_size, top_center,
 };
 use std::time::Instant;
@@ -77,9 +77,15 @@ impl Scene<'_> {
         capture.draw_selection_hint(canvas, screen)?;
         if let Some(message) = self.notice {
             let scale = capture.ui_scale();
-            let size = notice_size(canvas, message, scale)?;
+            // The search under way is the only news here; everything else is a failure.
+            let tone = if capture.searching {
+                Tone::News
+            } else {
+                Tone::Failure
+            };
+            let size = notice_size(canvas, message, scale, tone)?;
             let bounds = top_center(screen, size, scale);
-            draw_notice(canvas, bounds, message, scale)?;
+            draw_notice(canvas, bounds, message, scale, tone)?;
         }
         Ok(())
     }

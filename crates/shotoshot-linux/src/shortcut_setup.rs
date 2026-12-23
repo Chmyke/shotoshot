@@ -28,6 +28,7 @@ use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::ModifiersState,
+    monitor::MonitorHandle,
     window::{Window, WindowId},
 };
 
@@ -168,6 +169,7 @@ struct App {
     window: Option<Rc<Window>>,
     surface: Option<softbuffer::Surface<Rc<Window>, Rc<Window>>>,
     presenter: Presenter,
+    interface_size: f64,
     cursor: PhysicalPosition<f64>,
     /// The probe: where the first frame goes, and when the window closes by itself.
     probe: Option<(PathBuf, Instant)>,
@@ -184,7 +186,7 @@ pub fn run(probe: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
         // Opened from the menu on a desktop Shotoshot cannot set: the command to bind instead.
         let command = desktop_shortcut::command()?;
         let message = Text::with(Key::NoticeLinuxBindByHand, &[("command", &command)]);
-        return notice::show(&message.to_string(), notice::DURATION);
+        return notice::show(&message.to_string(), shotoshot_ui::Tone::Failure);
     };
     // The probe always shows the first-install proposal.
     let recorded = probe.is_none().then(desktop_shortcut::recorded).flatten();
@@ -199,6 +201,7 @@ pub fn run(probe: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
         window: None,
         surface: None,
         presenter: Presenter::new(),
+        interface_size: crate::settings::interface_size(),
         cursor: PhysicalPosition::default(),
         probe: probe.map(|out| (out, Instant::now() + PROBE_TIME)),
         error: None,
@@ -270,13 +273,18 @@ impl App {
             }
         }
     }
+    /// The window's size: the layout's, at the interface size chosen in Settings.
+    fn size(&self, monitor: Option<MonitorHandle>) -> LogicalSize<f64> {
+        let size = self.layout.size;
+        crate::settings::window_size((size.x, size.y), self.interface_size, monitor)
+    }
     /// Sizes the window again for an error that needs more room.
     fn relayout(&mut self) {
         let layout = layout(&mut self.raster, &self.state);
         if layout != self.layout {
             self.layout = layout;
             if let Some(window) = &self.window {
-                let _ = window.request_inner_size(LogicalSize::new(layout.size.x, layout.size.y));
+                let _ = window.request_inner_size(self.size(window.current_monitor()));
             }
         }
     }
@@ -316,7 +324,7 @@ impl ApplicationHandler for App {
             Window::default_attributes()
                 .with_title(format!("{title} - Shotoshot"))
                 .with_resizable(false)
-                .with_inner_size(LogicalSize::new(self.layout.size.x, self.layout.size.y)),
+                .with_inner_size(self.size(event_loop.available_monitors().next())),
         );
         let created = event_loop.create_window(attributes).map(Rc::new);
         let result = created.map_err(Box::<dyn Error>::from).and_then(|window| {
@@ -369,7 +377,13 @@ impl ApplicationHandler for App {
                     self.redraw();
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            // Synthetic: a key already held when the window opened (the capture shortcut, Ctrl+C),
+            // which X11 reports again; the user did not press it here.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => {
                 let key = keymap::shortcut_key(&event.logical_key, event.physical_key);
                 self.key(event_loop, key);
             }

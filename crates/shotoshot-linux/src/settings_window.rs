@@ -31,6 +31,7 @@ use winit::{
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
+    monitor::MonitorHandle,
     window::{Window, WindowId},
 };
 
@@ -96,6 +97,7 @@ impl Store {
         Values {
             startup: self.starts_at_login(),
             mini_toolbar: stored.mini_toolbar,
+            interface_scale: stored.interface_scale,
             shortcuts,
             ..Values::default()
         }
@@ -126,6 +128,10 @@ impl Store {
                     self.update(|s| s.mini_toolbar = on)?;
                     Next::Refresh
                 }
+                Command::InterfaceScale(scale) => {
+                    self.update(|s| s.interface_scale = scale)?;
+                    Next::Resize
+                }
                 Command::Language(language) => {
                     self.update(|s| s.language = LanguageChoice::Fixed(language))?;
                     Next::Language(language)
@@ -147,6 +153,8 @@ enum Next {
     Repaint,
     /// The values changed: read them again.
     Refresh,
+    /// Take the interface size just chosen.
+    Resize,
     /// Speak this language from now on.
     Language(Language),
     /// Open the window that binds the capture key in the desktop.
@@ -299,6 +307,10 @@ impl App {
             Next::Nothing => return,
             Next::Repaint => {}
             Next::Refresh => self.refresh(),
+            Next::Resize => {
+                self.refresh();
+                self.resize();
+            }
             Next::Language(language) => self.speak(language),
             Next::Setup => self.setup(),
             Next::CheckUpdates => self.check_updates(),
@@ -322,10 +334,22 @@ impl App {
         self.panel.language = language;
         self.refresh();
         fit(&mut self.panel, &mut self.raster);
+        self.resize();
         if let Some(window) = &self.window {
-            let size = self.panel.layout.size;
-            let _ = window.request_inner_size(LogicalSize::new(size.x, size.y));
             window.set_title(&title(language));
+        }
+    }
+    /// The window's size: the panel's, at the interface size chosen.
+    fn size(&self, monitor: Option<MonitorHandle>) -> LogicalSize<f64> {
+        let factor = f64::from(self.panel.values.interface_scale) / 100.;
+        let size = self.panel.layout.size;
+        settings::window_size((size.x, size.y), factor, monitor)
+    }
+    fn resize(&self) {
+        if let Some(window) = &self.window {
+            let size = self.size(window.current_monitor());
+            let _ = window.request_inner_size(size);
+            settings::keep_on_screen(window, size);
         }
     }
     /// The capture key is the desktop's: its own window binds it, then the row shows it.
@@ -408,11 +432,12 @@ impl ApplicationHandler<Event> for App {
         if self.window.is_some() {
             return;
         }
-        let size = self.panel.layout.size;
-        let attributes = Window::default_attributes()
-            .with_title(title(self.panel.language))
-            .with_resizable(false)
-            .with_inner_size(LogicalSize::new(size.x, size.y));
+        let attributes = crate::editor::named(
+            Window::default_attributes()
+                .with_title(title(self.panel.language))
+                .with_resizable(false)
+                .with_inner_size(self.size(event_loop.available_monitors().next())),
+        );
         let created = event_loop.create_window(attributes).map(Rc::new);
         let result = created.map_err(Box::<dyn Error>::from).and_then(|window| {
             let context = softbuffer::Context::new(window.clone())?;
@@ -503,7 +528,13 @@ impl ApplicationHandler<Event> for App {
                 self.shift = state.shift_key();
                 return;
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            // Synthetic: a key already held when the window opened (the capture shortcut, Ctrl+C),
+            // which X11 reports again; the user did not press it here.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => {
                 match key_input(&event.logical_key, self.shift) {
                     Some(key) => self.panel.key(key),
                     None => return,
@@ -619,6 +650,9 @@ mod tests {
         assert_eq!(click(&store, &mut panel, Item::MiniToolbar), Next::Refresh);
         assert!(store.load().unwrap().mini_toolbar);
         assert!(panel.values.mini_toolbar);
+        let larger = Action::Command(Command::InterfaceScale(150));
+        assert_eq!(store.apply(larger, &panel).unwrap(), Next::Resize);
+        assert_eq!(store.load().unwrap().interface_scale, 150);
         // The magnifier's zoom, as its slider sets it, reaches the file the menu reads.
         let zoom = panel.settings.loupe_zoom;
         panel.settings.loupe_zoom = zoom + 1;

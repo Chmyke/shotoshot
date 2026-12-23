@@ -128,7 +128,12 @@ pub fn render_demo() -> Result<()> {
         &preview,
         &path.with_file_name("shotoshot-stroke-preview.png"),
     )?;
-    // Before the first wheel notch: the hint past the ring.
+    // Before the first wheel notch: the hint past the ring, shown only over few annotations.
+    let later: Vec<u64> = session.capture.editor.objects()[2..]
+        .iter()
+        .map(|object| object.id)
+        .collect();
+    session.capture.editor.remove_objects(&later);
     session.capture.width_preview = false;
     session.capture.wheel_hint = true;
     let preview = paint_image(1100, 680, |hdc| session.paint(hdc))?;

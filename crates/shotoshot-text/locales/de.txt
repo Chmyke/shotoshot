@@ -5,6 +5,7 @@ language.menu = Sprache
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Mausrad für die Größe
 tooltip.ellipse = {label} · {shortcut} · Von der Mitte aus, Alt zum Strecken · Mausrad für die Größe
+tooltip.save = {label} · {shortcut} · {quick} ohne Nachfrage
 
 key.ctrl = Strg
 key.shift = Umschalt
@@ -78,7 +79,7 @@ capture.restore_selection = Zurück zur vorherigen Auswahl
 capture.edit_dimensions = Abmessungen bearbeiten · Ausdrücke: 800+20, 1920/2
 
 overlay.select_area = Ziehen, um einen Bereich zu wählen
-overlay.cancel = {shortcut} zum Abbrechen
+overlay.cancel = {screen} für den ganzen Bildschirm · {shortcut} zum Abbrechen
 overlay.stroke_width == {width} px
 overlay.wheel_hint = Mausrad für die Größe
 magnifier.pick = Klick nimmt auf · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = Bei der Anmeldung starten
 settings.live_capture_note = Die Aufnahme aktualisiert sich, bis Sie sie kopieren oder speichern.
 settings.mini_toolbar = Mini-Werkzeugleiste
 settings.mini_toolbar_note = Aufnahmen zeigen nur Stift, Kopieren und Speichern. ⋯ zeigt den Rest.
+settings.interface_size = Größe der Oberfläche
+settings.interface_size_note = Leisten, Hinweise und Fenster von Shotoshot. Zeichnungen behalten ihre Größe.
 settings.obs_mirror = OBS-Spiegel
 settings.obs_mirror_note = Ein verborgenes Fenster, das OBS aufnehmen kann, mit Zeigereffekten, Tastatur, Maus und Formen.
 settings.updates == Updates

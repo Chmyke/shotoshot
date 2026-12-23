@@ -36,7 +36,7 @@ fn selection_hint_fits_both_lines() {
             assert_eq!(
                 zone,
                 Point {
-                    x: title.x + 20.,
+                    x: title.x.max(note.x) + 20.,
                     y: 48.
                 }
             );

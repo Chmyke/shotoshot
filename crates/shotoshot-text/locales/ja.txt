@@ -5,6 +5,7 @@ language.menu = 言語
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · ホイールでサイズ変更
 tooltip.ellipse = {label} · {shortcut} · 中心から描画、Alt で自由に伸縮 · ホイールでサイズ変更
+tooltip.save = {label} · {shortcut} · {quick} で確認なし
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = 前の選択範囲に戻す
 capture.edit_dimensions = サイズを編集 · 計算式: 800+20, 1920/2
 
 overlay.select_area = ドラッグして範囲を選択
-overlay.cancel = {shortcut} でキャンセル
+overlay.cancel = {screen} で画面全体 · {shortcut} でキャンセル
 overlay.stroke_width == {width} px
 overlay.wheel_hint = ホイールでサイズ変更
 magnifier.pick = クリックで取得 · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = ログイン時に開始
 settings.live_capture_note = コピーまたは保存するまでキャプチャが更新され続けます。
 settings.mini_toolbar = ミニツールバー
 settings.mini_toolbar_note = キャプチャにはペン、コピー、保存だけを表示します。⋯ で残りを表示します。
+settings.interface_size = 画面表示の大きさ
+settings.interface_size_note = ツールバー、ヒント、ウィンドウ。描画の大きさは同じです。
 settings.obs_mirror = OBS ミラー
 settings.obs_mirror_note = OBS が取り込める非表示のウィンドウ。ポインター効果、キーボード、マウス、図形を映します。
 settings.updates = アップデート

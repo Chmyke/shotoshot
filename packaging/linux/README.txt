@@ -13,12 +13,19 @@ Capture:   the first start asks for the capture key (Print Screen proposed)
            ~/.local/bin/shotoshot --capture
            (Wayland does not let applications own global shortcuts.)
 Instant:   ~/.local/bin/shotoshot --instant saves the screen to your Desktop.
-Save:      Ctrl+S saves a PNG to your Pictures folder.
-Editable:  Ctrl+Shift+S saves an editable image (.shoto) there instead. Open it
-           later and the capture comes back with every annotation still an
-           object; Ctrl+S then rewrites the file, Ctrl+Shift+S saves a PNG.
+Keyboard:  F or Ctrl+A selects the whole screen. With nothing drawn selected,
+           the arrows move the selection and Ctrl+arrows resize it (Shift:
+           ten pixels at a time). Tab hides the toolbars. Every tool has its
+           key: hold the pointer over a button to read it.
+Save:      the Save button and Ctrl+Shift+S ask where. Ctrl+S saves again in
+           the same folder, without asking (the Desktop the first time).
+Editable:  when saving, choose the editable image (.shoto) as the file type.
+           Open it later and the capture comes back with every annotation
+           still an object; Ctrl+S then rewrites the file.
            It keeps the whole screen as it was, not only the selection: share
            the PNG, keep the .shoto.
+Size:      Settings, Interface size: toolbars, hints and Shotoshot's windows
+           at 125, 150 or 200 %. What you draw keeps its size.
 Tray:      the Shotoshot icon starts at login; click it to capture. Its menu
            also holds the instant screenshot, the capture shortcut, the
            language, the update check, Settings and Quit.
@@ -42,7 +49,7 @@ with the XDG screenshot portal (GNOME, KDE, wlroots compositors such as labwc
 or Sway, most X11 desktops), and these libraries, which install.sh checks:
 libxkbcommon; on Wayland, libwayland-client; on X11, libxkbcommon-x11,
 libX11, libX11-xcb, libXcursor and libXi.
-Not yet on Linux: presentation mode, the Board (desktop notes), Google Lens,
-live capture.
+Not yet on Linux: presentation mode, the Board (desktop notes), live
+capture.
 
 License and source code: see ABOUT.txt.

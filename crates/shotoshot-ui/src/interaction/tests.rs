@@ -1066,3 +1066,60 @@ fn the_bucket_and_other_tools_keep_colouring_as_before() {
     c.action(&mut host, Action::Color(SNOW));
     assert_eq!(c.editor.style.color, SNOW, "the pen takes the colour");
 }
+/// A press in the middle of a tiny region used to resize it (blind test of 2026-12-23).
+#[test]
+fn the_middle_of_a_small_region_draws_and_its_corners_still_resize() {
+    let (mut c, mut host) = selected();
+    c.region = Rect::new(p(100., 100.), p(140., 116.));
+    c.action(&mut host, Action::Tool(Tool::Rectangle));
+    c.pointer_down(&mut host, p(112., 108.), Modifiers::default())
+        .unwrap();
+    c.pointer_up(&mut host, p(128., 112.), Modifiers::default());
+    assert_eq!(c.region, Rect::new(p(100., 100.), p(140., 116.)));
+    assert_eq!(c.editor.objects().len(), 1);
+    c.pointer_down(&mut host, p(143., 119.), Modifiers::default())
+        .unwrap();
+    c.pointer_up(&mut host, p(163., 139.), Modifiers::default());
+    assert_eq!(c.region, Rect::new(p(100., 100.), p(163., 139.)));
+}
+#[test]
+fn the_interface_size_grows_the_interface_and_leaves_annotations_alone() {
+    let (mut c, mut host) = selected();
+    let (width, text) = (c.editor.style.width, c.text_size);
+    let button = |c: &Capture| c.buttons()[0].bounds.size().x;
+    let before = button(&c);
+    c.interface_size = 1.5;
+    c.pointer_move(&mut host, p(200., 200.), Modifiers::default());
+    assert_eq!(c.ui_scale(), 1.5);
+    assert_eq!(button(&c), before * 1.5);
+    assert_eq!((c.editor.style.width, c.text_size), (width, text));
+}
+#[test]
+fn the_wheel_hint_waits_for_the_pointer_after_a_region_framed_by_keys() {
+    let (mut c, _) = selected();
+    c.wheel_hint = true;
+    c.pointer = c.region.unwrap().center();
+    assert!(c.wheel_hint_visible());
+    c.nudge_region(Point { x: 1., y: 0. }, false);
+    assert!(
+        !c.wheel_hint_visible(),
+        "it would read as the region's size"
+    );
+    c.pointer.x += 1.;
+    assert!(c.wheel_hint_visible());
+}
+#[test]
+fn the_wheel_hint_leaves_the_toolbar_readable() {
+    let (mut c, _) = selected();
+    c.wheel_hint = true;
+    for _ in 0..3 {
+        assert!({
+            c.pointer = p(200., 200.);
+            c.wheel_hint_visible()
+        });
+        c.editor.begin(p(200., 200.), Modifiers::default());
+        c.editor.update(p(260., 260.));
+        c.editor.finish();
+    }
+    assert!(!c.wheel_hint_visible(), "gone once a few shapes are drawn");
+}

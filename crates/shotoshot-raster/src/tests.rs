@@ -359,7 +359,8 @@ fn notices_fit_their_text_near_the_top_of_the_screen() {
     let mut frame = blank();
     let mut canvas = raster.canvas(&mut frame);
     let message = "Could not save the capture";
-    let size = shotoshot_ui::notice_size(&mut canvas, message, 1.).unwrap();
+    let size =
+        shotoshot_ui::notice_size(&mut canvas, message, 1., shotoshot_ui::Tone::Failure).unwrap();
     let text = canvas.measure_text(message, 13.).unwrap();
     assert!(size.x > text.x + 20. && size.y > text.y + 12.);
     let screen = Rect {
@@ -368,7 +369,14 @@ fn notices_fit_their_text_near_the_top_of_the_screen() {
     };
     let bounds = shotoshot_ui::top_center(screen, size, 1.);
     assert!((bounds.center().x - 200.).abs() < 1. && bounds.min.y == 24.);
-    shotoshot_ui::draw_notice(&mut canvas, bounds, message, 1.).unwrap();
+    shotoshot_ui::draw_notice(
+        &mut canvas,
+        bounds,
+        message,
+        1.,
+        shotoshot_ui::Tone::Failure,
+    )
+    .unwrap();
     let (x, y) = (bounds.min.x as u32, bounds.min.y as u32);
     assert!(inked(&frame, x..x + size.x as u32, y..y + size.y as u32) > 500);
     assert_eq!(inked(&frame, 0..400, 0..20), 0, "nothing above the box");

@@ -5,6 +5,7 @@ language.menu = Langue
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Molette pour la taille
 tooltip.ellipse = {label} · {shortcut} · Tracée depuis son centre, Alt pour l'étirer · Molette pour la taille
+tooltip.save = {label} · {shortcut} · {quick} sans demander
 
 key.ctrl == Ctrl
 key.shift = Maj
@@ -78,7 +79,7 @@ capture.restore_selection = Revenir à la sélection précédente
 capture.edit_dimensions = Modifier les dimensions · calculs : 800+20, 1920/2
 
 overlay.select_area = Glissez pour tracer une zone
-overlay.cancel = {shortcut} pour annuler
+overlay.cancel = {screen} pour tout l’écran · {shortcut} pour annuler
 overlay.stroke_width == {width} px
 overlay.wheel_hint = Molette pour la taille
 magnifier.pick = Clic : prélever · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = Lancer à l’ouverture de session
 settings.live_capture_note = La capture se met à jour jusqu’à ce que vous la copiiez ou l’enregistriez.
 settings.mini_toolbar = Mini barre d’outils
 settings.mini_toolbar_note = Les captures n’affichent que le crayon, la copie et l’enregistrement. ⋯ montre le reste.
+settings.interface_size = Taille de l’interface
+settings.interface_size_note = Barres, bulles d’aide et fenêtres de Shotoshot. Les dessins gardent leur taille.
 settings.obs_mirror = Miroir OBS
 settings.obs_mirror_note = Une fenêtre cachée qu’OBS peut capturer, avec les effets du pointeur, le clavier, la souris et les formes.
 settings.updates = Mises à jour

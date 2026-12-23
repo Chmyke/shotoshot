@@ -5,6 +5,7 @@ language.menu = Язык
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Колесо меняет размер
 tooltip.ellipse = {label} · {shortcut} · Рисуется от центра, Alt растягивает · Колесо меняет размер
+tooltip.save = {label} · {shortcut} · {quick} без вопросов
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = Вернуть прежнее выделение
 capture.edit_dimensions = Изменить размеры · выражения: 800+20, 1920/2
 
 overlay.select_area = Протяните, чтобы выделить область
-overlay.cancel = {shortcut}: отмена
+overlay.cancel = {screen}: весь экран · {shortcut}: отмена
 overlay.stroke_width == {width} px
 overlay.wheel_hint = Колесо меняет размер
 magnifier.pick = Клик: взять · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = Запускать при входе в систему
 settings.live_capture_note = Снимок обновляется, пока вы его не скопируете или не сохраните.
 settings.mini_toolbar = Мини-панель инструментов
 settings.mini_toolbar_note = В снимке видны только перо, копирование и сохранение. ⋯ покажет остальное.
+settings.interface_size = Размер интерфейса
+settings.interface_size_note = Панели, подсказки и окна Shotoshot. Рисунки сохраняют размер.
 settings.obs_mirror = Зеркало OBS
 settings.obs_mirror_note = Скрытое окно, которое может захватывать OBS, с эффектами указателя, клавиатурой, мышью и фигурами.
 settings.updates = Обновления

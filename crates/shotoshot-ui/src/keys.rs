@@ -17,6 +17,7 @@ pub(crate) const KEY_DOWN: u32 = 40;
 pub(crate) const KEY_DELETE: u32 = 46;
 const KEY_0: u32 = 48;
 const KEY_NUMPAD_0: u32 = 96;
+const KEY_A: u32 = 65;
 const KEY_C: u32 = 67;
 const KEY_V: u32 = 86;
 
@@ -91,8 +92,31 @@ impl Capture {
             self.adopt_scale();
             return KeyOutcome::Handled;
         }
+        // With no annotation selected, the arrows adjust the region itself.
+        let amount = if m.shift { 10. } else { 1. };
+        let arrow = match key {
+            KEY_LEFT => Some(Point { x: -amount, y: 0. }),
+            KEY_RIGHT => Some(Point { x: amount, y: 0. }),
+            KEY_UP => Some(Point { x: 0., y: -amount }),
+            KEY_DOWN => Some(Point { x: 0., y: amount }),
+            _ => None,
+        };
+        if let Some(by) = arrow
+            && !m.alt
+            && self.editor.selected.is_empty()
+        {
+            self.nudge_region(by, m.ctrl);
+            return KeyOutcome::Handled;
+        }
         if m.ctrl {
             let plain = !m.alt && !m.shift;
+            if plain && key == KEY_A {
+                if self.selecting {
+                    return KeyOutcome::Action(Action::FullScreen);
+                }
+                self.select_all();
+                return KeyOutcome::Handled;
+            }
             return if plain && key == KEY_C && self.selection_is_committed_text() {
                 KeyOutcome::Action(Action::Copy)
             } else if plain && key == KEY_C {
@@ -114,19 +138,30 @@ impl Capture {
             }
             return KeyOutcome::Action(a);
         }
-        let amount = if m.shift { 10. } else { 1. };
         match key {
             KEY_DELETE => self.editor.delete_selection(),
             // Through the pile, as the arrows move across the plane; Shift goes all the way.
             KEY_PAGE_UP => self.editor.raise_selection(m.shift),
             KEY_PAGE_DOWN => self.editor.lower_selection(m.shift),
-            KEY_LEFT => self.editor.nudge(Point { x: -amount, y: 0. }),
-            KEY_RIGHT => self.editor.nudge(Point { x: amount, y: 0. }),
-            KEY_UP => self.editor.nudge(Point { x: 0., y: -amount }),
-            KEY_DOWN => self.editor.nudge(Point { x: 0., y: amount }),
-            _ => {}
+            _ => {
+                if let Some(by) = arrow {
+                    self.editor.nudge(by);
+                }
+            }
         }
         KeyOutcome::Handled
+    }
+    /// Every annotation selected, the select tool in hand to move them.
+    fn select_all(&mut self) {
+        let ids: Vec<u64> = self.editor.objects().iter().map(|o| o.id).collect();
+        if !ids.is_empty() {
+            self.editor.cancel();
+            self.editor.tool = Tool::Select;
+            self.editor.selected = ids;
+            // A choice, no longer the text its own commit left selected; and a tool in hand.
+            self.committed_text = None;
+            self.bucket = false;
+        }
     }
     /// A key released; only Space matters, which ends the pan modifier.
     pub fn key_up(&mut self, key: u32) {
@@ -255,6 +290,85 @@ mod tests {
             KeyOutcome::Ignored
         );
         assert_eq!(c.editor.objects().len(), 1);
+    }
+    #[test]
+    fn a_capture_can_be_framed_from_the_keyboard_alone() {
+        let none = Modifiers::default();
+        let shift = Modifiers {
+            shift: true,
+            ..none
+        };
+        let mut host = FakeHost::default();
+        for start in [(70, none), (KEY_A, ctrl())] {
+            let mut c = Capture::new(Image::solid(900, 600, [0, 0, 0, 255]));
+            let KeyOutcome::Action(action) = c.key(&mut host, start.0, start.1) else {
+                panic!("{start:?} selects the screen");
+            };
+            c.action(&mut host, action);
+            assert!(!c.selecting);
+            assert_eq!(
+                c.region,
+                Rect::new(Point::default(), Point { x: 900., y: 600. })
+            );
+            // Ctrl resizes from the right and bottom edges, the arrows alone move.
+            let both = Modifiers {
+                shift: true,
+                ..ctrl()
+            };
+            c.key(&mut host, KEY_LEFT, both);
+            c.key(&mut host, KEY_UP, ctrl());
+            c.key(&mut host, KEY_RIGHT, none);
+            c.key(&mut host, KEY_DOWN, shift);
+            assert_eq!(
+                c.region,
+                Rect::new(Point { x: 1., y: 1. }, Point { x: 891., y: 600. }),
+                "moved, never off the screen"
+            );
+        }
+    }
+    #[test]
+    fn f_does_nothing_while_a_region_is_being_dragged() {
+        let mut c = Capture::new(Image::solid(900, 600, [0, 0, 0, 255]));
+        let mut host = FakeHost::default();
+        let none = Modifiers::default();
+        c.pointer_down(&mut host, Point { x: 10., y: 10. }, none)
+            .unwrap();
+        c.pointer_move(&mut host, Point { x: 90., y: 90. }, none);
+        c.action(&mut host, Action::FullScreen);
+        assert!(c.selecting);
+        assert_eq!(c.region.unwrap().max, Point { x: 90., y: 90. });
+    }
+    #[test]
+    fn ctrl_a_selects_every_annotation() {
+        let mut c = capture();
+        let mut host = FakeHost::default();
+        for at in [200., 300.] {
+            c.editor.begin(Point { x: at, y: at }, Modifiers::default());
+            c.editor.update(Point {
+                x: at + 50.,
+                y: at + 50.,
+            });
+            c.editor.finish();
+        }
+        c.editor.selected.clear();
+        assert_eq!(c.key(&mut host, KEY_A, ctrl()), KeyOutcome::Handled);
+        assert_eq!(c.editor.selected.len(), 2);
+        assert_eq!(c.editor.tool, Tool::Select);
+    }
+    #[test]
+    fn ctrl_a_makes_a_committed_text_a_choice_and_puts_the_bucket_down() {
+        let mut c = capture();
+        let mut host = FakeHost::default();
+        c.editor.add_text(
+            Point { x: 200., y: 200. },
+            "Note".into(),
+            TextSpec::default(),
+        );
+        c.select_committed_text(c.editor.objects()[0].id);
+        c.bucket = true;
+        c.key(&mut host, KEY_A, ctrl());
+        assert!(!c.bucket);
+        assert_eq!(c.key(&mut host, KEY_C, ctrl()), KeyOutcome::CopyAnnotations);
     }
     #[test]
     fn page_keys_move_the_selection_through_the_pile_and_shift_sends_it_to_the_end() {

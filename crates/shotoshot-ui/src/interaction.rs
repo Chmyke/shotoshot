@@ -417,7 +417,7 @@ impl Capture {
                     self.editor.apply_style();
                 }
             }
-            Action::FullScreen if !self.selecting => self.toggle_screen(),
+            Action::FullScreen => self.toggle_screen(),
             Action::Undo => self.editor.undo(),
             Action::Redo => self.editor.redo(),
             Action::ClearBoard if self.board => self.editor.clear(),

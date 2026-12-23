@@ -14,6 +14,7 @@ language.menu = Language
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Scroll to resize
 tooltip.ellipse = {label} · {shortcut} · Drawn from its centre, Alt to stretch it · Scroll to resize
+tooltip.save = {label} · {shortcut} · {quick} without asking
 
 # Key names, as printed on keyboards of the language. Letters, digits and F1-F24 stay as is;
 # keys Windows names (letters, punctuation) follow the keyboard layout. `{key}` is a digit or
@@ -94,9 +95,9 @@ capture.edit_dimensions = Edit dimensions · expressions: 800+20, 1920/2
 
 # Pointer hints, loupe and colour wheel. A zone keeps its English size and grows only for a
 # longer text, except the loupe and the wheel, which a text must fit (`text_fit` tests):
-# loupe at most 110 px at 10 px, wheel labels at most 230 px. `{shortcut}` is the Esc key.
+# loupe at most 110 px at 10 px, wheel labels at most 230 px. `{shortcut}` is the Esc key, `{screen}` the F key.
 overlay.select_area = Drag to select an area
-overlay.cancel = {shortcut} to cancel
+overlay.cancel = {screen} for the whole screen · {shortcut} to cancel
 overlay.stroke_width = {width} px
 overlay.wheel_hint = Scroll to resize
 magnifier.pick = Click to pick · {shortcut}
@@ -358,6 +359,8 @@ settings.start_at_login = Start at login
 settings.live_capture_note = The capture keeps updating until you copy or save it.
 settings.mini_toolbar = Mini toolbar
 settings.mini_toolbar_note = Captures show only the pen, copy and save. ⋯ shows the rest.
+settings.interface_size = Interface size
+settings.interface_size_note = Toolbars, hints and Shotoshot’s windows. Drawings keep their size.
 settings.obs_mirror = OBS mirror
 settings.obs_mirror_note = A hidden window that OBS can capture, with the pointer effects, the keyboard, the mouse and the shapes.
 settings.updates = Updates

@@ -5,6 +5,7 @@ language.menu = Język
 tooltip.with_shortcut = {label} · {shortcut}
 tooltip.with_shortcut_and_wheel = {label} · {shortcut} · Kółko zmienia rozmiar
 tooltip.ellipse = {label} · {shortcut} · Rysowana od środka, Alt ją rozciąga · Kółko zmienia rozmiar
+tooltip.save = {label} · {shortcut} · {quick} bez pytania
 
 key.ctrl == Ctrl
 key.shift == Shift
@@ -78,7 +79,7 @@ capture.restore_selection = Wróć do poprzedniego zaznaczenia
 capture.edit_dimensions = Edytuj wymiary · wyrażenia: 800+20, 1920/2
 
 overlay.select_area = Przeciągnij, aby zaznaczyć obszar
-overlay.cancel = {shortcut} anuluje
+overlay.cancel = {screen} cały ekran · {shortcut} anuluje
 overlay.stroke_width == {width} px
 overlay.wheel_hint = Kółko zmienia rozmiar
 magnifier.pick = Klik pobiera · {shortcut}
@@ -310,6 +311,8 @@ settings.start_at_login = Uruchamiaj po zalogowaniu
 settings.live_capture_note = Zrzut odświeża się, dopóki go nie skopiujesz lub nie zapiszesz.
 settings.mini_toolbar = Mini pasek narzędzi
 settings.mini_toolbar_note = Zrzuty pokazują tylko pióro, kopiowanie i zapis. ⋯ pokazuje resztę.
+settings.interface_size = Rozmiar interfejsu
+settings.interface_size_note = Paski, podpowiedzi i okna Shotoshot. Rysunki zachowują rozmiar.
 settings.obs_mirror = Lustro OBS
 settings.obs_mirror_note = Ukryte okno, które OBS może przechwytywać, z efektami wskaźnika, klawiaturą, myszą i kształtami.
 settings.updates = Aktualizacje
